@@ -1,5 +1,5 @@
 import { Router, type RequestHandler } from "express";
-import { db, usersTable, friendshipsTable, messagesTable } from "@workspace/db";
+import { db, usersTable, friendshipsTable, messagesTable, pushTokensTable, blocksTable } from "@workspace/db";
 import { eq, or, and, lt, gt, desc, sql, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { validateBody } from "../middlewares/validate";
@@ -9,6 +9,14 @@ import { requireAuth } from "./users";
 async function getDbUser(clerkUserId: string, database: typeof db = db) {
   const rows = await database.select().from(usersTable).where(eq(usersTable.clerkUserId, clerkUserId)).limit(1);
   return rows[0] ?? null;
+}
+
+async function isBlockedBetween(userA: number, userB: number, database: typeof db = db): Promise<boolean> {
+  const rows = await database.select({ id: blocksTable.id }).from(blocksTable).where(or(
+    and(eq(blocksTable.blockerId, userA), eq(blocksTable.blockedId, userB)),
+    and(eq(blocksTable.blockerId, userB), eq(blocksTable.blockedId, userA)),
+  )).limit(1);
+  return rows.length > 0;
 }
 
 function toPublic(u: typeof usersTable.$inferSelect) {
@@ -108,7 +116,7 @@ router.post("/friends/:userId", authenticate, async (req: any, res): Promise<voi
     if (addresseeId === null || addresseeId === me.id) { res.status(400).json({ error: "Invalid user" }); return; }
 
     const addresseeRows = await database.select().from(usersTable).where(eq(usersTable.id, addresseeId)).limit(1);
-    if (!addresseeRows[0] || !addresseeRows[0].isPublic) {
+    if (!addresseeRows[0] || !addresseeRows[0].isPublic || await isBlockedBetween(me.id, addresseeId, database)) {
       res.status(404).json({ error: "User not found" });
       return;
     }
@@ -120,7 +128,29 @@ router.post("/friends/:userId", authenticate, async (req: any, res): Promise<voi
       )
     ).limit(1);
 
-    if (existing[0]) { res.status(409).json({ error: "Request already exists" }); return; }
+    if (existing[0]) {
+      const prior = existing[0];
+      if (prior.status !== "rejected") {
+        res.status(409).json({ error: "Request already exists" });
+        return;
+      }
+
+      // A rejected request may be sent again. Reuse the unique pair row and
+      // normalize its direction to the new requester to avoid unique conflicts.
+      const [row] = await database.update(friendshipsTable)
+        .set({
+          requesterId: me.id,
+          addresseeId,
+          status: "pending",
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(friendshipsTable.id, prior.id))
+        .returning();
+
+      res.status(201).json(toFriendRequest(row, me, addresseeRows[0]));
+      return;
+    }
 
     const [row] = await database.insert(friendshipsTable).values({
       requesterId: me.id,
@@ -135,6 +165,96 @@ router.post("/friends/:userId", authenticate, async (req: any, res): Promise<voi
   }
 });
 
+// DELETE /api/social/friends/:userId — end an accepted friendship.
+router.delete("/friends/:userId", authenticate, async (req: any, res): Promise<void> => {
+  try {
+    const me = await getDbUser(req.clerkUserId, database);
+    if (!me) { res.status(401).json({ error: "User not found" }); return; }
+
+    const partnerId = parsePositiveId(req.params.userId);
+    if (partnerId === null || partnerId === me.id) {
+      res.status(400).json({ error: "Invalid user" });
+      return;
+    }
+
+    const deleted = await database.delete(friendshipsTable).where(and(
+      eq(friendshipsTable.status, "accepted"),
+      or(
+        and(eq(friendshipsTable.requesterId, me.id), eq(friendshipsTable.addresseeId, partnerId)),
+        and(eq(friendshipsTable.requesterId, partnerId), eq(friendshipsTable.addresseeId, me.id)),
+      ),
+    )).returning({ id: friendshipsTable.id });
+
+    if (!deleted.length) {
+      res.status(404).json({ error: "Friendship not found" });
+      return;
+    }
+
+    res.status(204).send();
+  } catch (err) {
+    req.log.error({ err }, "Failed to remove friend");
+    res.status(500).json({ error: "Internal error" });
+  }
+});
+
+// POST /api/social/blocks/:userId — block a user and end any existing relationship.
+router.post("/blocks/:userId", authenticate, async (req: any, res): Promise<void> => {
+  try {
+    const me = await getDbUser(req.clerkUserId, database);
+    if (!me) { res.status(401).json({ error: "User not found" }); return; }
+    const blockedId = parsePositiveId(req.params.userId);
+    if (blockedId === null || blockedId === me.id) { res.status(400).json({ error: "Invalid user" }); return; }
+    const target = await database.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.id, blockedId)).limit(1);
+    if (!target[0]) { res.status(404).json({ error: "User not found" }); return; }
+    await database.transaction(async (tx) => {
+      await tx.insert(blocksTable).values({ blockerId: me.id, blockedId }).onConflictDoNothing();
+      await tx.delete(friendshipsTable).where(or(
+        and(eq(friendshipsTable.requesterId, me.id), eq(friendshipsTable.addresseeId, blockedId)),
+        and(eq(friendshipsTable.requesterId, blockedId), eq(friendshipsTable.addresseeId, me.id)),
+      ));
+    });
+    res.status(204).send();
+  } catch (err) {
+    req.log.error({ err }, "Failed to block user");
+    res.status(500).json({ error: "Internal error" });
+  }
+});
+
+// GET /api/social/blocks — list accounts blocked by the current user.
+router.get("/blocks", authenticate, async (req: any, res): Promise<void> => {
+  try {
+    const me = await getDbUser(req.clerkUserId, database);
+    if (!me) { res.status(401).json({ error: "User not found" }); return; }
+    const blocked = await database.select({ blockedId: blocksTable.blockedId }).from(blocksTable)
+      .where(eq(blocksTable.blockerId, me.id));
+    const ids = blocked.map((row) => row.blockedId);
+    const users = ids.length > 0
+      ? await database.select().from(usersTable).where(inArray(usersTable.id, ids))
+      : [];
+    res.json(users.map(toPublic));
+  } catch (err) {
+    req.log.error({ err }, "Failed to list blocked users");
+    res.status(500).json({ error: "Internal error" });
+  }
+});
+
+// DELETE /api/social/blocks/:userId — unblock a user.
+router.delete("/blocks/:userId", authenticate, async (req: any, res): Promise<void> => {
+  try {
+    const me = await getDbUser(req.clerkUserId, database);
+    if (!me) { res.status(401).json({ error: "User not found" }); return; }
+    const blockedId = parsePositiveId(req.params.userId);
+    if (blockedId === null || blockedId === me.id) { res.status(400).json({ error: "Invalid user" }); return; }
+    await database.delete(blocksTable).where(and(
+      eq(blocksTable.blockerId, me.id),
+      eq(blocksTable.blockedId, blockedId),
+    ));
+    res.status(204).send();
+  } catch (err) {
+    req.log.error({ err }, "Failed to unblock user");
+    res.status(500).json({ error: "Internal error" });
+  }
+});
 // PATCH /api/social/friends/:requestId/respond
 router.patch("/friends/:requestId/respond", authenticate, validateBody(respondSchema), async (req: any, res): Promise<void> => {
   try {
@@ -178,6 +298,11 @@ router.get("/messages/:userId", authenticate, async (req: any, res): Promise<voi
     const partnerId = parsePositiveId(req.params.userId);
     if (partnerId === null || partnerId === me.id) {
       res.status(400).json({ error: "Invalid userId" });
+      return;
+    }
+
+    if (await isBlockedBetween(me.id, partnerId, database)) {
+      res.status(403).json({ error: "This conversation is unavailable" });
       return;
     }
 
@@ -262,6 +387,12 @@ router.post("/messages/:userId", authenticate, validateBody(sendMessageSchema), 
     if (receiverId === null || receiverId === me.id) { res.status(400).json({ error: "Invalid userId" }); return; }
     const { content } = req.body as { content: string };
 
+    // A block in either direction prevents contact.
+    if (await isBlockedBetween(me.id, receiverId, database)) {
+      res.status(403).json({ error: "This user is unavailable" });
+      return;
+    }
+
     // Only friends may message each other
     const friendship = await database
       .select({ id: friendshipsTable.id })
@@ -298,6 +429,9 @@ router.post("/messages/:userId", authenticate, validateBody(sendMessageSchema), 
       createdAt: msg.createdAt.toISOString(),
     });
 
+    // Push is best-effort and intentionally does not delay the message response.
+    void sendExpoPush(receiverId, me.name || "New message", content.trim(), msg.id, database);
+
     res.status(201).json({
       id: msg.id,
       senderId: msg.senderId,
@@ -311,6 +445,41 @@ router.post("/messages/:userId", authenticate, validateBody(sendMessageSchema), 
     res.status(500).json({ error: "Internal error" });
   }
 });
+
+// Best-effort Expo push delivery. Messaging must still succeed if Expo is unavailable.
+async function sendExpoPush(userId: number, senderName: string, message: string, messageId: number, database: typeof db) {
+  try {
+    const devices = await database.select({ token: pushTokensTable.token })
+      .from(pushTokensTable)
+      .where(eq(pushTokensTable.userId, userId));
+    if (!devices.length) return;
+
+    const messages = devices.map(({ token }) => ({
+      to: token,
+      sound: "default",
+      title: senderName || "New message",
+      body: message.length > 140 ? `${message.slice(0, 137)}…` : message,
+      data: { category: "new_message", messageId, screen: "community" },
+      channelId: "messages",
+      priority: "high",
+    }));
+
+    const response = await fetch("https://exp.host/--/api/v2/push/send", {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Accept-Encoding": "gzip, deflate",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(messages),
+    });
+    if (!response.ok) {
+      console.warn("[Push] Expo delivery failed:", response.status);
+    }
+  } catch (error) {
+    console.warn("[Push] Notification delivery unavailable:", error);
+  }
+}
 
 // SSE: in-memory registry of active client connections keyed by userId
 const sseClients = new Map<number, Set<any>>();
@@ -329,6 +498,27 @@ router.get("/messages/:userId/stream", authenticate, sseLimiter, async (req: any
   try {
     const me = await getDbUser(req.clerkUserId, database);
     if (!me) { res.status(401).json({ error: "User not found" }); return; }
+
+    const partnerId = parsePositiveId(req.params.userId);
+    if (partnerId === null || partnerId === me.id) {
+      res.status(400).json({ error: "Invalid userId" });
+      return;
+    }
+    if (await isBlockedBetween(me.id, partnerId, database)) {
+      res.status(403).json({ error: "This conversation is unavailable" });
+      return;
+    }
+    const friendship = await database.select({ id: friendshipsTable.id }).from(friendshipsTable).where(and(
+      eq(friendshipsTable.status, "accepted"),
+      or(
+        and(eq(friendshipsTable.requesterId, me.id), eq(friendshipsTable.addresseeId, partnerId)),
+        and(eq(friendshipsTable.requesterId, partnerId), eq(friendshipsTable.addresseeId, me.id)),
+      ),
+    )).limit(1);
+    if (!friendship[0]) {
+      res.status(403).json({ error: "You can only stream messages with friends" });
+      return;
+    }
 
     // SSE headers
     res.setHeader("Content-Type", "text/event-stream");
@@ -390,14 +580,26 @@ router.get("/conversations", authenticate, async (req: any, res): Promise<void> 
       content: string; is_read: boolean; created_at: Date; unread_count: string;
     }>;
 
-    const partnerIds = rows.map(r => r.partner_id);
+    // Conversations are visible only while the friendship is accepted.
+    const accepted = await database.select({
+      requesterId: friendshipsTable.requesterId,
+      addresseeId: friendshipsTable.addresseeId,
+    }).from(friendshipsTable).where(and(
+      eq(friendshipsTable.status, "accepted"),
+      or(eq(friendshipsTable.requesterId, me.id), eq(friendshipsTable.addresseeId, me.id)),
+    ));
+    const allowedPartnerIds = new Set(accepted.map((friendship) =>
+      friendship.requesterId === me.id ? friendship.addresseeId : friendship.requesterId,
+    ));
+    const visibleRows = rows.filter((row) => allowedPartnerIds.has(row.partner_id));
+    const partnerIds = visibleRows.map(r => r.partner_id);
     const partnerUsers = partnerIds.length > 0
       ? await database.select().from(usersTable).where(inArray(usersTable.id, partnerIds))
       : [];
 
     const userMap = new Map(partnerUsers.map(u => [u.id, u]));
 
-    res.json(rows.map(r => ({
+    res.json(visibleRows.map(r => ({
       partner: toPublic(userMap.get(r.partner_id)!),
       lastMessage: {
         id: r.id, senderId: r.sender_id, receiverId: r.receiver_id,

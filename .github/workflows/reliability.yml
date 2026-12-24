@@ -1,0 +1,78 @@
+name: Reliability checks
+
+permissions:
+  contents: read
+  statuses: write
+
+concurrency:
+  group: reliability-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - "codex/**"
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kri8-main
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/kri8_test
+      CLERK_SECRET_KEY: sk_test_placeholder
+      CLERK_PUBLISHABLE_KEY: pk_test_placeholder
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: kri8-main/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck workspace (diagnostic)
+        run: pnpm run typecheck
+        continue-on-error: true
+      - name: Typecheck API server
+        run: pnpm --filter @workspace/api-server typecheck
+      - name: Typecheck mobile app
+        id: mobile_typecheck
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          pnpm --filter @workspace/kri8-mobile typecheck > /tmp/mobile-typecheck.log 2>&1
+          status=$?
+          cat /tmp/mobile-typecheck.log
+          if [ "$status" -ne 0 ]; then
+            first_error=$(grep -m 1 -E 'error TS[0-9]+|error:' /tmp/mobile-typecheck.log | cut -c1-130 || true)
+            echo "summary=$first_error" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish mobile typecheck status
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          MOBILE_TYPECHECK_SUMMARY: ${{ steps.mobile_typecheck.outputs.summary }}
+        with:
+          script: |
+            const summary = process.env.MOBILE_TYPECHECK_SUMMARY || '';
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: context.sha,
+              state: summary ? 'failure' : 'success',
+              context: 'Codex/mobile-typecheck',
+              description: summary || 'Mobile typecheck passed',
+            });
+      - name: Run API tests
+        run: pnpm run test:api
+      - name: Fail if mobile typecheck failed
+        if: steps.mobile_typecheck.outcome == 'failure'
+        run: exit 1

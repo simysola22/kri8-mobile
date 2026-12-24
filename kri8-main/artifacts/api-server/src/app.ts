@@ -25,19 +25,14 @@ if (process.env.NODE_ENV !== "development") {
 
 /**
  * Build a CORS origin matcher that allows:
- *  - localhost on any port (local dev)
- *  - *.replit.app / *.replit.dev  (Replit preview & deployments)
- *  - *.vercel.app                  (Vercel preview deployments)
- *  - Any explicit origins in ALLOWED_ORIGIN env var (comma-separated;
+ *  - localhost on any port (development only)
+ *  - Exact origins in ALLOWED_ORIGIN env var (comma-separated;
  *    use this for production custom domains, e.g. https://kri8.com)
  */
 function buildCorsOrigin(): CorsOptions["origin"] {
-  const defaultPatterns: RegExp[] = [
-    /^https?:\/\/localhost(:\d+)?$/,
-    /^https:\/\/.+\.replit\.app$/,
-    /^https:\/\/.+\.replit\.dev$/,
-    /^https:\/\/[^.]+\.vercel\.app$/,
-  ];
+  const defaultPatterns: RegExp[] = process.env.NODE_ENV === "development"
+    ? [/^https?:\/\/localhost(:\d+)?$/]
+    : [];
 
   const explicit: string[] = process.env.ALLOWED_ORIGIN
     ? process.env.ALLOWED_ORIGIN.split(",")

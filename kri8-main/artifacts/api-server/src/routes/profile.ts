@@ -56,6 +56,7 @@ const databaseRepository: PublicProfileRepository = {
   async listIdeas(userId, cursor, limit) {
     const conditions = [
       eq(ideasTable.userId, userId),
+      eq(ideasTable.isProfileVisible, true),
       isNull(ideasTable.parentIdeaId),
       ...(cursor === undefined ? [] : [lt(ideasTable.id, cursor)]),
     ];

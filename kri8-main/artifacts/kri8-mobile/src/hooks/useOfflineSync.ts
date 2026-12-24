@@ -39,8 +39,9 @@ function broadcastSyncState(isSyncing: boolean): void {
 
 // ── Internal sync runner (exported for background fetch use) ───
 
-export async function runSync(getToken: () => Promise<string | null>): Promise<void> {
-  const queue = getQueue();
+export async function runSync(getToken: () => Promise<string | null>, ownerId?: string): Promise<void> {
+  if (!ownerId) return;
+  const queue = getQueue(ownerId);
   if (queue.length === 0) return;
 
   const token = await getToken();
@@ -52,7 +53,7 @@ export async function runSync(getToken: () => Promise<string | null>): Promise<v
   for (const mutation of queue) {
     try {
       await replayMutation(mutation, token);
-      dequeue(mutation.id);
+      dequeue(mutation.id, ownerId);
       successCount++;
     } catch (error) {
       const status =
@@ -61,19 +62,31 @@ export async function runSync(getToken: () => Promise<string | null>): Promise<v
           ? (error as Error & { status: number }).status
           : undefined;
 
-      // Client errors are permanent for this payload. Retrying them on every
-      // reconnect hides invalid input and needlessly drains the queue.
-      if (status !== undefined && status >= 400 && status < 500) {
-        dequeue(mutation.id);
+      // Authentication failures affect the whole session, not the queued
+      // payload. Stop here and leave every mutation untouched for the next
+      // valid session.
+      if (status === 401 || status === 403) {
         failCount++;
-        continue;
+        break;
       }
 
-      const stillQueued = incrementRetry(mutation.id);
+      // Never delete user-created work because of an HTTP response. Even a
+      // validation/not-found response may be caused by a server rollout or
+      // stale local reference; retain it for recovery and continue other work.
+      if (status !== undefined && status >= 400 && status < 500) {
+        console.warn(`[SyncEngine] Mutation ${mutation.id} needs attention (HTTP ${status}); retained`);
+      }
+
+      const stillQueued = incrementRetry(mutation.id, ownerId);
       if (!stillQueued) {
-        console.warn(`[SyncEngine] Dropped mutation ${mutation.id} after max retries`);
+        console.warn(`[SyncEngine] Paused mutation ${mutation.id} after repeated failures; it remains queued`);
       }
       failCount++;
+
+      // Back off the whole queue after throttling or transient server errors.
+      if (status === 408 || status === 425 || status === 429 || (status !== undefined && status >= 500)) {
+        break;
+      }
     }
   }
 
@@ -106,29 +119,29 @@ async function replayMutation(
 // ── Hook ───────────────────────────────────────────────────────
 
 export function useOfflineSync() {
-  const { getToken, isSignedIn } = useAuth();
-  const isSyncing = useRef(false);
+  const { getToken, isSignedIn, userId } = useAuth();
+  const syncingUsers = useRef(new Set<string>());
 
   const drainQueue = useCallback(async () => {
-    if (isSyncing.current || !isSignedIn) return;
-    if (getQueueSize() === 0) return;
+    if (!isSignedIn || !userId || syncingUsers.current.has(userId)) return;
+    if (getQueueSize(userId) === 0) return;
 
-    isSyncing.current = true;
+    syncingUsers.current.add(userId);
     broadcastSyncState(true);
     try {
-      await runSync(getToken);
+      await runSync(getToken, userId);
     } finally {
-      isSyncing.current = false;
+      syncingUsers.current.delete(userId);
       broadcastSyncState(false);
     }
-  }, [getToken, isSignedIn]);
+  }, [getToken, isSignedIn, userId]);
 
   // ── Network reconnect ───────────────────────────────────────
   useEffect(() => {
     const unsubscribeNet = NetInfo.addEventListener((state) => {
       const isOnline =
         state.isConnected === true && state.isInternetReachable === true;
-      if (isOnline && getQueueSize() > 0) {
+      if (isOnline && userId && getQueueSize(userId) > 0) {
         void drainQueue();
       }
     });
@@ -142,7 +155,7 @@ export function useOfflineSync() {
   // ── App resume (foreground) ─────────────────────────────────
   useEffect(() => {
     const handleAppState = (nextState: AppStateStatus) => {
-      if (nextState === 'active' && getQueueSize() > 0) {
+      if (nextState === 'active' && userId && getQueueSize(userId) > 0) {
         void drainQueue();
       }
     };

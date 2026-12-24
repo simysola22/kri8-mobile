@@ -21,6 +21,7 @@ function serializeIdea(idea: typeof ideasTable.$inferSelect) {
     isUsed: idea.isUsed,
     parentIdeaId: idea.parentIdeaId,
     branchCount: idea.branchCount,
+    isProfileVisible: idea.isProfileVisible,
     createdAt: idea.createdAt.toISOString(),
     updatedAt: idea.updatedAt.toISOString(),
   };
@@ -58,6 +59,7 @@ async function getBranchesFlat(
     isUsed: row.is_used,
     parentIdeaId: row.parent_idea_id ?? null,
     branchCount: row.branch_count ?? 0,
+    isProfileVisible: row.is_profile_visible ?? false,
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
     }));
@@ -94,6 +96,7 @@ const createIdeaSchema = z.object({
   notes: z.string().max(10000).optional(),
   videoEditingNotes: z.string().max(10000).optional(),
   customDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  isProfileVisible: z.boolean().optional(),
 }).strict();
 
 const updateIdeaSchema = z.object({
@@ -105,6 +108,7 @@ const updateIdeaSchema = z.object({
   customDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   usedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   isUsed: z.boolean().optional(),
+  isProfileVisible: z.boolean().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "At least one field is required");
 
 const createBranchSchema = z.object({
@@ -216,7 +220,7 @@ router.post("/", authenticate, validateBody(createIdeaSchema), async (req: any, 
     const clerkUserId = req.clerkUserId as string;
     const user = await getUser(clerkUserId, "");
 
-    const { title, insight, origin, notes, videoEditingNotes, customDate } = req.body;
+    const { title, insight, origin, notes, videoEditingNotes, customDate, isProfileVisible } = req.body;
     const today = new Date().toISOString().split("T")[0];
 
     const [idea] = await database
@@ -230,6 +234,7 @@ router.post("/", authenticate, validateBody(createIdeaSchema), async (req: any, 
         videoEditingNotes: videoEditingNotes || null,
         createdDate: today,
         customDate: customDate || null,
+        isProfileVisible: isProfileVisible ?? false,
       })
       .returning();
 
@@ -391,7 +396,7 @@ router.patch("/:id", authenticate, validateBody(updateIdeaSchema), async (req: a
       res.status(404).json({ error: "Idea not found" }); return;
     }
 
-    const { title, insight, origin, notes, videoEditingNotes, customDate, usedDate, isUsed } = req.body;
+    const { title, insight, origin, notes, videoEditingNotes, customDate, usedDate, isUsed, isProfileVisible } = req.body;
 
     const updates: Partial<typeof ideasTable.$inferInsert> & { updatedAt?: Date } = { updatedAt: new Date() };
     if (title !== undefined) updates.title = title;
@@ -402,6 +407,7 @@ router.patch("/:id", authenticate, validateBody(updateIdeaSchema), async (req: a
     if (customDate !== undefined) updates.customDate = customDate ?? null;
     if (usedDate !== undefined) updates.usedDate = usedDate ?? null;
     if (isUsed !== undefined) updates.isUsed = isUsed;
+    if (isProfileVisible !== undefined) updates.isProfileVisible = isProfileVisible;
 
     const [updated] = await database
       .update(ideasTable)
@@ -435,30 +441,31 @@ router.delete("/:id", authenticate, async (req: any, res): Promise<void> => {
       res.status(404).json({ error: "Idea not found" }); return;
     }
 
-    // Delete this idea and all descendants in one CTE
-    await database.execute(sql`
-      WITH RECURSIVE to_delete AS (
-        SELECT id FROM ideas WHERE id = ${id} AND user_id = ${user.id}
-        UNION ALL
-        SELECT i.id FROM ideas i
-        INNER JOIN to_delete td ON i.parent_idea_id = td.id
-        WHERE i.user_id = ${user.id}
-      )
-      DELETE FROM ideas
-      WHERE user_id = ${user.id}
-        AND id IN (SELECT id FROM to_delete)
-    `);
+    // Keep subtree deletion and parent count maintenance atomic.
+    await database.transaction(async (tx) => {
+      await tx.execute(sql`
+        WITH RECURSIVE to_delete AS (
+          SELECT id FROM ideas WHERE id = ${id} AND user_id = ${user.id}
+          UNION ALL
+          SELECT i.id FROM ideas i
+          INNER JOIN to_delete td ON i.parent_idea_id = td.id
+          WHERE i.user_id = ${user.id}
+        )
+        DELETE FROM ideas
+        WHERE user_id = ${user.id}
+          AND id IN (SELECT id FROM to_delete)
+      `);
 
-    // Decrement parent branch count
-    if (existing[0].parentIdeaId) {
-      await database
-        .update(ideasTable)
-        .set({ branchCount: sql`GREATEST(${ideasTable.branchCount} - 1, 0)`, updatedAt: new Date() })
-        .where(and(
-          eq(ideasTable.id, existing[0].parentIdeaId),
-          eq(ideasTable.userId, user.id),
-        ));
-    }
+      if (existing[0].parentIdeaId) {
+        await tx
+          .update(ideasTable)
+          .set({ branchCount: sql`GREATEST(${ideasTable.branchCount} - 1, 0)`, updatedAt: new Date() })
+          .where(and(
+            eq(ideasTable.id, existing[0].parentIdeaId),
+            eq(ideasTable.userId, user.id),
+          ));
+      }
+    });
 
     res.status(204).send();
   } catch (err) {
@@ -518,23 +525,27 @@ router.post("/:id/branches", authenticate, validateBody(createBranchSchema), asy
 
     const today = new Date().toISOString().split("T")[0];
 
-    const [branch] = await database
-      .insert(ideasTable)
-      .values({
-        userId: user.id,
-        title,
-        insight: insight || null,
-        notes: notes || null,
-        videoEditingNotes: videoEditingNotes || null,
-        createdDate: today,
-        parentIdeaId: parentId,
-      })
-      .returning();
+    const branch = await database.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(ideasTable)
+        .values({
+          userId: user.id,
+          title,
+          insight: insight || null,
+          notes: notes || null,
+          videoEditingNotes: videoEditingNotes || null,
+          createdDate: today,
+          parentIdeaId: parentId,
+        })
+        .returning();
 
-    await database
-      .update(ideasTable)
-      .set({ branchCount: sql`${ideasTable.branchCount} + 1`, updatedAt: new Date() })
-      .where(and(eq(ideasTable.id, parentId), eq(ideasTable.userId, user.id)));
+      await tx
+        .update(ideasTable)
+        .set({ branchCount: sql`${ideasTable.branchCount} + 1`, updatedAt: new Date() })
+        .where(and(eq(ideasTable.id, parentId), eq(ideasTable.userId, user.id)));
+
+      return created;
+    });
 
     res.status(201).json(serializeIdea(branch));
   } catch (err) {

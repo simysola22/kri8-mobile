@@ -244,9 +244,11 @@ test("messages cannot be read or sent without an accepted friendship", async () 
   };
   const database = fakeSelectDatabase([
     [{ id: 42, clerkUserId: testClerkId, isPublic: true }],
-    [],
+    [], // no block relationship
+    [], // no accepted friendship for message read
     [{ id: 42, clerkUserId: testClerkId, isPublic: true }],
-    [],
+    [], // no block relationship
+    [], // no accepted friendship for message send
   ], {
     onInsert: () => { insertCalled = true; },
   });
@@ -263,6 +265,29 @@ test("messages cannot be read or sent without an accepted friendship", async () 
     assert.equal(sendResponse.status, 403);
     assert.equal(insertCalled, false);
     assert.equal(authCalls, 2);
+  } finally {
+    await server.close();
+  }
+});
+
+test("a block in either direction prevents messaging", async () => {
+  let insertCalled = false;
+  const database = fakeSelectDatabase([
+    [{ id: 42, clerkUserId: testClerkId, isPublic: true }],
+    [{ id: 9 }], // block relationship exists
+  ], {
+    onInsert: () => { insertCalled = true; },
+  });
+  const server = await start(makeApp(createSocialRouter({ database, authenticate })));
+
+  try {
+    const response = await fetch(`${server.url}/messages/13`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Please do not send" }),
+    });
+    assert.equal(response.status, 403);
+    assert.equal(insertCalled, false);
   } finally {
     await server.close();
   }

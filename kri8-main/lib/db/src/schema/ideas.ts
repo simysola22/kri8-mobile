@@ -17,6 +17,7 @@ export const ideasTable = pgTable("ideas", {
   isUsed: boolean("is_used").notNull().default(false),
   parentIdeaId: integer("parent_idea_id"),
   branchCount: integer("branch_count").notNull().default(0),
+  isProfileVisible: boolean("is_profile_visible").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [

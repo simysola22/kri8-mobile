@@ -64,6 +64,35 @@ paths:
               schema:
                 $ref: "#/components/schemas/User"
 
+  /users/me/push-token:
+    post:
+      operationId: registerPushToken
+      tags: [users]
+      summary: Register an authenticated device push token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                platform:
+                  type: string
+                  enum: [ios, android, web]
+              required: [token, platform]
+      responses:
+        "204":
+          description: Token registered
+    delete:
+      operationId: unregisterPushToken
+      tags: [users]
+      summary: Unregister a device push token
+      responses:
+        "204":
+          description: Token unregistered
+
   /users/search:
     get:
       operationId: searchUsers
@@ -413,6 +442,66 @@ paths:
         "409":
           description: Already friends or request exists
 
+  /social/friends/{userId}:
+    delete:
+      operationId: removeFriend
+      tags: [social]
+      summary: Remove an accepted friend
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Friendship removed
+        "404":
+          description: Friendship not found
+
+  /social/blocks:
+    get:
+      operationId: listBlockedUsers
+      tags: [social]
+      summary: List users blocked by the current user
+      responses:
+        "200":
+          description: Blocked users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UserPublic"
+
+  /social/blocks/{userId}:
+    post:
+      operationId: blockUser
+      tags: [social]
+      summary: Block a user and end any existing friendship
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: User blocked
+    delete:
+      operationId: unblockUser
+      tags: [social]
+      summary: Unblock a user
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: User unblocked
+
   /social/friends/{requestId}/respond:
     patch:
       operationId: respondFriendRequest
@@ -650,6 +739,8 @@ components:
           type: ["integer", "null"]
         branchCount:
           type: integer
+        isProfileVisible:
+          type: boolean
         createdAt:
           type: string
         updatedAt:
@@ -685,6 +776,8 @@ components:
           type: ["integer", "null"]
         branchCount:
           type: integer
+        isProfileVisible:
+          type: boolean
         createdAt:
           type: string
         updatedAt:
@@ -711,6 +804,8 @@ components:
           type: string
         customDate:
           type: string
+        isProfileVisible:
+          type: boolean
       required: [title]
 
     IdeaUpdate:
@@ -732,6 +827,8 @@ components:
         usedDate:
           type: string
         isUsed:
+          type: boolean
+        isProfileVisible:
           type: boolean
         themePreference:
           type: string

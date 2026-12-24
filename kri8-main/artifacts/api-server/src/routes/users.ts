@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { db, usersTable } from "@workspace/db";
-import { eq, or, ilike, ne, and, sql } from "drizzle-orm";
+import { db, usersTable, pushTokensTable, blocksTable } from "@workspace/db";
+import { eq, or, ilike, ne, and, sql, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import { isDevMode } from "../middlewares/devAuthMiddleware";
 import { validateBody } from "../middlewares/validate";
@@ -219,6 +219,56 @@ router.get("/username-availability", requireAuth, async (req: any, res): Promise
   }
 });
 
+// POST /api/users/me/push-token
+const pushTokenSchema = z.object({
+  token: z.string().regex(/^(ExponentPushToken|ExpoPushToken)\[[^\]]+\]$/).max(256),
+  platform: z.enum(["ios", "android", "web"]),
+}).strict();
+
+router.post("/me/push-token", requireAuth, validateBody(pushTokenSchema), async (req: any, res): Promise<void> => {
+  try {
+    const { sessionClaims } = safeGetAuth(req);
+    const user = await getOrCreateUser(
+      req.clerkUserId,
+      (sessionClaims?.email as string) || "",
+      (sessionClaims?.name as string) || undefined,
+    );
+    const { token, platform } = req.body as { token: string; platform: string };
+    await db.insert(pushTokensTable).values({
+      userId: user.id,
+      token,
+      platform,
+      updatedAt: new Date(),
+    }).onConflictDoUpdate({
+      target: pushTokensTable.token,
+      set: { userId: user.id, platform, updatedAt: new Date() },
+    });
+    res.status(204).send();
+  } catch (err) {
+    req.log.error({ err }, "Failed to register push token");
+    res.status(500).json({ error: "Could not register push token" });
+  }
+});
+
+router.delete("/me/push-token", requireAuth, async (req: any, res): Promise<void> => {
+  try {
+    const rows = await db.select({ id: usersTable.id }).from(usersTable)
+      .where(eq(usersTable.clerkUserId, req.clerkUserId)).limit(1);
+    if (!rows[0]) { res.status(204).send(); return; }
+    const token = typeof req.body?.token === "string" ? req.body.token : null;
+    if (token) {
+      await db.delete(pushTokensTable).where(and(
+        eq(pushTokensTable.userId, rows[0].id),
+        eq(pushTokensTable.token, token),
+      ));
+    }
+    res.status(204).send();
+  } catch (err) {
+    req.log.error({ err }, "Failed to unregister push token");
+    res.status(500).json({ error: "Could not unregister push token" });
+  }
+});
+
 // GET /api/users/search?q=
 router.get("/search", requireAuth, searchLimiter, async (req: any, res): Promise<void> => {
   try {
@@ -239,6 +289,18 @@ router.get("/search", requireAuth, searchLimiter, async (req: any, res): Promise
       .where(eq(usersTable.clerkUserId, clerkUserId))
       .limit(1);
     const myId = meRows[0]?.id;
+    const blockRows = myId !== undefined
+      ? await db.select({
+          blockerId: blocksTable.blockerId,
+          blockedId: blocksTable.blockedId,
+        }).from(blocksTable).where(or(
+          eq(blocksTable.blockerId, myId),
+          eq(blocksTable.blockedId, myId),
+        ))
+      : [];
+    const blockedIds = [...new Set(blockRows.map((row) =>
+      row.blockerId === myId ? row.blockedId : row.blockerId,
+    ))];
 
     const users = await db
       .select()
@@ -251,6 +313,7 @@ router.get("/search", requireAuth, searchLimiter, async (req: any, res): Promise
           ),
           eq(usersTable.isPublic, true),
           myId !== undefined ? ne(usersTable.id, myId) : undefined,
+          blockedIds.length > 0 ? notInArray(usersTable.id, blockedIds) : undefined,
         ),
       )
       .limit(20);

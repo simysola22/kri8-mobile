@@ -61,15 +61,15 @@ export const socialKeys = {
 // ── Hooks ─────────────────────────────────────────────────────
 
 export function useFriends() {
-  const { getToken } = useAuth();
+  const { getToken, userId: accountId } = useAuth();
   return useQuery({
-    queryKey: socialKeys.friends(),
+    queryKey: ['social', accountId, 'friends'],
     queryFn: () => apiFetch<FriendsList>('/social/friends', getToken),
   });
 }
 
 export function useSearchUsers(query: string) {
-  const { getToken } = useAuth();
+  const { getToken, userId: accountId } = useAuth();
   const [debouncedQuery, setDebouncedQuery] = useState('');
 
   useEffect(() => {
@@ -79,7 +79,7 @@ export function useSearchUsers(query: string) {
 
   const normalized = debouncedQuery;
   return useQuery({
-    queryKey: ['social', 'user-search', normalized],
+    queryKey: ['social', accountId, 'user-search', normalized],
     enabled: normalized.length >= 2,
     queryFn: async () => {
       const response = await apiFetch<unknown>(
@@ -92,7 +92,7 @@ export function useSearchUsers(query: string) {
 }
 
 export function useSendFriendRequest() {
-  const { getToken } = useAuth();
+  const { getToken, userId: accountId } = useAuth();
   const qc = useQueryClient();
 
   return useMutation({
@@ -101,14 +101,61 @@ export function useSendFriendRequest() {
         method: 'POST',
       }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: socialKeys.friends() });
-      void qc.invalidateQueries({ queryKey: ['social', 'user-search'] });
+      void qc.invalidateQueries({ queryKey: ['social', accountId] });
+      void qc.invalidateQueries({ queryKey: ['social', accountId, 'user-search'] });
+    },
+  });
+}
+
+export function useRemoveFriend() {
+  const { getToken, userId: accountId } = useAuth();
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: (userId: number) =>
+      apiFetch<void>(`/social/friends/${userId}`, getToken, { method: 'DELETE' }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['social', accountId] });
+    },
+  });
+}
+
+export function useBlockedUsers() {
+  const { getToken, userId: accountId } = useAuth();
+  return useQuery({
+    queryKey: ['social', accountId, 'blocked'],
+    queryFn: () => apiFetch<UserPublic[]>('/social/blocks', getToken),
+  });
+}
+
+export function useBlockUser() {
+  const { getToken, userId: accountId } = useAuth();
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: (userId: number) =>
+      apiFetch<void>(`/social/blocks/${userId}`, getToken, { method: 'POST' }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['social', accountId] });
+    },
+  });
+}
+
+export function useUnblockUser() {
+  const { getToken, userId: accountId } = useAuth();
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: (userId: number) =>
+      apiFetch<void>(`/social/blocks/${userId}`, getToken, { method: 'DELETE' }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['social', accountId] });
     },
   });
 }
 
 export function useRespondToFriendRequest() {
-  const { getToken } = useAuth();
+  const { getToken, userId: accountId } = useAuth();
   const qc = useQueryClient();
 
   return useMutation({
@@ -125,24 +172,25 @@ export function useRespondToFriendRequest() {
         { method: 'PATCH', body: JSON.stringify({ status }) },
       ),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: socialKeys.friends() });
+      void qc.invalidateQueries({ queryKey: ['social', accountId, 'friends'] });
     },
   });
 }
 
 export function useMessages(userId: number) {
-  const { getToken } = useAuth();
+  const { getToken, userId: accountId } = useAuth();
   return useQuery({
-    queryKey: socialKeys.messages(userId),
+    queryKey: ['social', accountId, 'messages', userId],
     queryFn: () =>
       apiFetch<Message[]>(`/social/messages/${userId}`, getToken),
-    // Refetch every 5 seconds as a lightweight alternative to SSE polling
-    refetchInterval: 5000,
+    // Poll less aggressively; never poll while the app is backgrounded.
+    refetchInterval: 15000,
+    refetchIntervalInBackground: false,
   });
 }
 
 export function useSendMessage() {
-  const { getToken } = useAuth();
+  const { getToken, userId: accountId } = useAuth();
   const qc = useQueryClient();
 
   return useMutation({
@@ -152,17 +200,18 @@ export function useSendMessage() {
         body: JSON.stringify({ content }),
       }),
     onSuccess: (_, vars) => {
-      void qc.invalidateQueries({ queryKey: socialKeys.messages(vars.userId) });
-      void qc.invalidateQueries({ queryKey: socialKeys.conversations() });
+      void qc.invalidateQueries({ queryKey: ['social', accountId, 'messages', vars.userId] });
+      void qc.invalidateQueries({ queryKey: ['social', accountId, 'conversations'] });
     },
   });
 }
 
 export function useConversations() {
-  const { getToken } = useAuth();
+  const { getToken, userId: accountId } = useAuth();
   return useQuery({
-    queryKey: socialKeys.conversations(),
+    queryKey: ['social', accountId, 'conversations'],
     queryFn: () => apiFetch<Conversation[]>('/social/conversations', getToken),
-    refetchInterval: 10000,
+    refetchInterval: 30000,
+    refetchIntervalInBackground: false,
   });
 }

@@ -15,7 +15,7 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { GlassButton } from '@/components/ui/GlassButton';
 import { Badge } from '@/components/ui/Badge';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
-import { useIdeaDetail, useDeleteIdea, useMarkIdeaUsed } from '@/hooks/useIdeas';
+import { useIdeaDetail, useDeleteIdea, useMarkIdeaUsed, useUpdateIdea } from '@/hooks/useIdeas';
 import { notifySuccess, tapHeavy } from '@/lib/haptics';
 
 export default function IdeaDetailScreen() {
@@ -28,6 +28,7 @@ export default function IdeaDetailScreen() {
   const { data: idea, isLoading } = useIdeaDetail(ideaId);
   const deleteIdea = useDeleteIdea();
   const markUsed = useMarkIdeaUsed();
+  const updateIdea = useUpdateIdea();
 
   const handleDelete = () => {
     Alert.alert('Delete idea?', 'This cannot be undone.', [
@@ -42,6 +43,11 @@ export default function IdeaDetailScreen() {
         },
       },
     ]);
+  };
+
+  const handleToggleProfileVisibility = async () => {
+    await updateIdea.mutateAsync({ id: ideaId, update: { isProfileVisible: !idea.isProfileVisible } });
+    await notifySuccess();
   };
 
   const handleMarkUsed = async () => {
@@ -82,6 +88,30 @@ export default function IdeaDetailScreen() {
             <Badge variant="muted">{idea.branchCount} branches</Badge>
           )}
         </View>
+
+        {/* Public profile sharing is opt-in per idea. */}
+        <GlassCard style={styles.visibilityCard}>
+          <View style={styles.visibilityRow}>
+            <View style={styles.visibilityCopy}>
+              <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Public profile</Text>
+              <Text style={[styles.visibilityTitle, { color: theme.text }]}>
+                {idea.isProfileVisible ? 'Visible on your profile' : 'Keep this idea private'}
+              </Text>
+              <Text style={[styles.visibilityHint, { color: theme.textMuted }]}>
+                Only shared when your overall profile is public.
+              </Text>
+            </View>
+            <TouchableOpacity
+              accessibilityRole="switch"
+              accessibilityState={{ checked: !!idea.isProfileVisible }}
+              disabled={updateIdea.isPending}
+              onPress={() => void handleToggleProfileVisibility()}
+              style={[styles.visibilityToggle, { backgroundColor: idea.isProfileVisible ? theme.accent : theme.border }]}
+            >
+              <Text style={styles.visibilityToggleText}>{idea.isProfileVisible ? 'ON' : 'OFF'}</Text>
+            </TouchableOpacity>
+          </View>
+        </GlassCard>
 
         {/* Fields */}
         {idea.insight && (
@@ -161,6 +191,13 @@ const styles = StyleSheet.create({
   section: { gap: 10 },
   sectionTitle: { fontSize: 18, fontWeight: '700' },
   field: { gap: 4 },
+  visibilityCard: { gap: 8 },
+  visibilityRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  visibilityCopy: { flex: 1, gap: 4 },
+  visibilityTitle: { fontSize: 15, fontWeight: '700' },
+  visibilityHint: { fontSize: 12, lineHeight: 17 },
+  visibilityToggle: { minWidth: 54, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 20, alignItems: 'center' },
+  visibilityToggleText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
   fieldLabel: { fontSize: 11, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase' },
   fieldValue: { fontSize: 15, lineHeight: 22 },
   branchCard: { gap: 4 },

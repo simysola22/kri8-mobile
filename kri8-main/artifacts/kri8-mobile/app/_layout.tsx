@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useLayoutEffect } from 'react';
 import { View, Text, Platform, StyleSheet, AppState, Alert, Animated, Easing } from 'react-native';
 import { Slot, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -12,11 +12,12 @@ import { queryClient } from '@/api/queryClient';
 import { ThemeProvider, useActiveTheme } from '@/stores/theme';
 import { useOfflineSync } from '@/hooks/useOfflineSync';
 import { analytics } from '@/services/analytics/AnalyticsService';
-import { setupNotifications, onNotificationAction } from '@/services/NotificationService';
+import { setupNotifications, unregisterNotifications, onNotificationAction } from '@/services/NotificationService';
 import { parseDeepLink, routeToExpoPath } from '@/lib/deepLinking';
 import { useBiometric } from '@/hooks/useBiometric';
 import { GlassButton } from '@/components/ui/GlassButton';
-import { clearQueue } from '@/stores/offlineQueue';
+import { setQueueOwner } from '@/stores/offlineQueue';
+import { setDraftOwner } from '@/services/DraftService';
 
 const PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? '';
 // Keep the native splash visible until Clerk has loaded and the app tree is ready.
@@ -117,8 +118,29 @@ function AuthGuard() {
   const router = useRouter();
   const segments = useSegments();
 
-  // Start offline sync engine (Phase 2 — unchanged)
+  const secureSignOut = async () => {
+    const authToken = await getToken();
+    if (authToken) await unregisterNotifications(authToken);
+    await signOut();
+  };
+
+  // Select account-scoped local storage before the sync hook can drain it.
+  const activeUserId = isSignedIn && user ? user.id : null;
+  setQueueOwner(activeUserId);
+  setDraftOwner(activeUserId);
+
+  // Start offline sync engine.
   useOfflineSync();
+
+  // Never reuse another account's in-memory query cache on a shared device.
+  const previousUserId = React.useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const currentUserId = isSignedIn && user ? user.id : null;
+    if (previousUserId.current !== currentUserId) {
+      queryClient.clear();
+      previousUserId.current = currentUserId;
+    }
+  }, [isSignedIn, user?.id]);
 
   // ── Analytics identity ──────────────────────────────────────
   useEffect(() => {
@@ -129,8 +151,7 @@ function AuthGuard() {
       });
     } else if (isSignedIn === false) {
       analytics.reset();
-      // Never replay mutations from a previous account under a new session.
-      clearQueue();
+
     }
   }, [isSignedIn, user]);
 
@@ -143,9 +164,7 @@ function AuthGuard() {
       try {
         const token = await getToken();
         if (!token) return;
-        // user.id is a string like "user_xxxxxxxx" — pass a stable numeric-ish identifier
-        const numericId = Math.abs(user.id.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0));
-        await setupNotifications(token, numericId);
+        await setupNotifications(token);
       } catch {
         // Notification permissions and device token registration are optional.
         // Never block the authenticated app if the device cannot register.
@@ -198,7 +217,7 @@ function AuthGuard() {
   }, [isSignedIn, isLoaded, segments, router]);
 
   return (
-    <AppLockGate isSignedIn={isSignedIn} signOut={signOut}>
+    <AppLockGate isSignedIn={isSignedIn} signOut={secureSignOut}>
       <Slot />
     </AppLockGate>
   );
@@ -217,7 +236,19 @@ function AppLockGate({
   const { isAvailable, isEnabled, authenticate, isChecking } = useBiometric();
   const [isLocked, setIsLocked] = React.useState(false);
   const [message, setMessage] = React.useState('');
+  const [hasResolvedInitialLockCheck, setHasResolvedInitialLockCheck] = React.useState(false);
   const appState = React.useRef(AppState.currentState);
+
+  // Resolve the biometric preference before mounting private app content.
+  // This also locks on a cold launch, not only after returning from background.
+  React.useEffect(() => {
+    if (isChecking) return;
+    if (isSignedIn && isEnabled && isAvailable) {
+      setMessage('');
+      setIsLocked(true);
+    }
+    setHasResolvedInitialLockCheck(true);
+  }, [isChecking, isSignedIn, isEnabled, isAvailable]);
 
   React.useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
@@ -249,7 +280,18 @@ function AppLockGate({
     });
   }, [authenticate, isAvailable, isEnabled, isLocked, isSignedIn]);
 
-  if (!isLocked || !isSignedIn || isChecking) return <>{children}</>;
+  if (isSignedIn && (!hasResolvedInitialLockCheck || isChecking)) {
+    return (
+      <View style={[styles.lockScreen, { backgroundColor: theme.bg }]}>
+        <Text style={[styles.lockTitle, { color: theme.text }]}>Securing Kri8</Text>
+        <Text style={[styles.lockMessage, { color: theme.textMuted }]}>
+          Checking your device security…
+        </Text>
+      </View>
+    );
+  }
+
+  if (!isLocked || !isSignedIn) return <>{children}</>;
 
   return (
     <View style={[styles.lockScreen, { backgroundColor: theme.bg }]}>

@@ -11,10 +11,21 @@ import { createStorage } from '@/lib/kv';
 import type { QueuedMutation } from '@/types';
 
 const storage = createStorage('kri8-offline-queue');
-const QUEUE_KEY = 'queue';
+let queueOwner: string | null = null;
 
-function readQueue(): QueuedMutation[] {
-  const raw = storage.getString(QUEUE_KEY);
+function queueKey(ownerId: string | null = queueOwner): string {
+  // Keep each account's pending work in its own storage namespace.
+  const owner = ownerId ? encodeURIComponent(ownerId) : 'anonymous';
+  return `queue:${owner}`;
+}
+
+/** Select the local queue for the currently authenticated account. */
+export function setQueueOwner(userId: string | null): void {
+  queueOwner = userId;
+}
+
+function readQueue(ownerId?: string): QueuedMutation[] {
+  const raw = storage.getString(queueKey(ownerId ?? queueOwner));
   if (!raw) return [];
   try {
     return JSON.parse(raw) as QueuedMutation[];
@@ -23,8 +34,8 @@ function readQueue(): QueuedMutation[] {
   }
 }
 
-function writeQueue(queue: QueuedMutation[]): void {
-  storage.set(QUEUE_KEY, JSON.stringify(queue));
+function writeQueue(queue: QueuedMutation[], ownerId?: string): void {
+  storage.set(queueKey(ownerId ?? queueOwner), JSON.stringify(queue));
 }
 
 // ── Public API ────────────────────────────────────────────────
@@ -47,38 +58,38 @@ export function enqueue(
 }
 
 /** Remove a successfully synced mutation by id. */
-export function dequeue(id: string): void {
-  const queue = readQueue().filter((m) => m.id !== id);
-  writeQueue(queue);
+export function dequeue(id: string, ownerId?: string): void {
+  const queue = readQueue(ownerId).filter((m) => m.id !== id);
+  writeQueue(queue, ownerId);
 }
 
-/** Increment retry counter; remove if max retries exceeded. */
-export function incrementRetry(id: string): boolean {
-  const queue = readQueue();
+/** Increment retry counter; retain the mutation when the retry budget is reached. */
+export function incrementRetry(id: string, ownerId?: string): boolean {
+  const queue = readQueue(ownerId);
   const idx = queue.findIndex((m) => m.id === id);
   if (idx === -1) return false;
   const item = queue[idx]!;
   if (item.retryCount >= item.maxRetries) {
-    queue.splice(idx, 1);
-    writeQueue(queue);
-    return false; // dropped
+    // Never silently delete user-created work. Keep it queued for a later
+    // manual/reconnect retry; the UI can surface a paused-sync state.
+    return false;
   }
   item.retryCount += 1;
-  writeQueue(queue);
+  writeQueue(queue, ownerId);
   return true; // still queued
 }
 
 /** Return all queued mutations ordered by timestamp. */
-export function getQueue(): QueuedMutation[] {
-  return readQueue();
+export function getQueue(ownerId?: string): QueuedMutation[] {
+  return readQueue(ownerId);
 }
 
 /** Return the number of pending mutations. */
-export function getQueueSize(): number {
-  return readQueue().length;
+export function getQueueSize(ownerId?: string): number {
+  return readQueue(ownerId).length;
 }
 
-/** Clear the entire queue (e.g. on sign-out). */
-export function clearQueue(): void {
-  storage.delete(QUEUE_KEY);
+/** Clear only the active account's queue. */
+export function clearQueue(ownerId?: string): void {
+  storage.delete(queueKey(ownerId ?? queueOwner));
 }

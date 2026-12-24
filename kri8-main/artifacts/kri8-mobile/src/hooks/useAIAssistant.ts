@@ -10,7 +10,8 @@ import { useAuth } from '@clerk/expo';
 import * as AIAssistantService from '@/services/AIAssistantService';
 import { analytics } from '@/services/analytics/AnalyticsService';
 
-const DEBOUNCE_MS = 800; // Wait for a pause in typing before calling the API
+const DEBOUNCE_MS = 1500; // Wait for a meaningful pause in typing before calling the API
+const MIN_AUTO_REQUEST_INTERVAL_MS = 15_000;
 
 export interface UseAIAssistantResult {
   suggestions: AIAssistantService.AISuggestions;
@@ -34,13 +35,16 @@ export function useAIAssistant(
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const contextRef = useRef(context);
   const requestIdRef = useRef(0);
+  const lastAutoRequestAtRef = useRef(0);
 
   // Keep context ref current without triggering re-runs
   useEffect(() => {
     contextRef.current = context;
   });
 
-  const fetchSuggestions = useCallback(async () => {
+  const fetchSuggestions = useCallback(async (manual = false) => {
+    if (!manual && Date.now() - lastAutoRequestAtRef.current < MIN_AUTO_REQUEST_INTERVAL_MS) return;
+    if (!manual) lastAutoRequestAtRef.current = Date.now();
     const requestId = ++requestIdRef.current;
     const token = await getToken();
     if (!token || requestId !== requestIdRef.current) return;
@@ -76,7 +80,7 @@ export function useAIAssistant(
     }
 
     debounceRef.current = setTimeout(() => {
-      void fetchSuggestions();
+      void fetchSuggestions(false);
     }, DEBOUNCE_MS);
 
     return () => {
@@ -94,7 +98,7 @@ export function useAIAssistant(
   }, []);
 
   const triggerSuggestions = useCallback(() => {
-    void fetchSuggestions();
+    void fetchSuggestions(true);
   }, [fetchSuggestions]);
 
   return {
