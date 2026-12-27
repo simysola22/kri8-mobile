@@ -39,6 +39,8 @@ jobs:
           cache-dependency-path: kri8-main/pnpm-lock.yaml
       - name: Resolve workspace dependency lockfile
         run: pnpm install --no-frozen-lockfile
+      - name: Verify frozen lockfile install
+        run: pnpm install --frozen-lockfile
       - name: Typecheck workspace
         run: pnpm run typecheck
       - name: Typecheck API server
