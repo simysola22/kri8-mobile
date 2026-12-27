@@ -20,7 +20,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { useCurrentUser, useUpdateUser, useUsernameAvailability } from '@/hooks/useUser';
 import { useIdeaStats } from '@/hooks/useIdeas';
-import { clearQueue } from '@/stores/offlineQueue';
+import { unregisterNotifications } from '@/services/NotificationService';
 import { THEME_LIST } from '@/themes';
 import { tapLight, tapHeavy } from '@/lib/haptics';
 import type { ThemeName } from '@/types';
@@ -32,7 +32,7 @@ export default function ProfileScreen() {
   const theme = useActiveTheme();
   const { setTheme, themeName } = useTheme();
   const insets = useSafeAreaInsets();
-  const { signOut } = useAuth();
+  const { signOut, getToken } = useAuth();
   const { data: user } = useCurrentUser();
   const { data: stats } = useIdeaStats();
   const updateUser = useUpdateUser();
@@ -59,7 +59,8 @@ export default function ProfileScreen() {
         style: 'destructive',
         onPress: async () => {
           await tapHeavy();
-          clearQueue();
+          const authToken = await getToken();
+          if (authToken) await unregisterNotifications(authToken);
           await signOut();
         },
       },

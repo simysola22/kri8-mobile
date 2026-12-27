@@ -11,6 +11,10 @@ export interface QueuedMutation {
   body?: unknown;
   retryCount: number;
   maxRetries: number;
+  /** Stable key reused when a create request is replayed after a lost response. */
+  idempotencyKey?: string;
+  /** Last HTTP failure that paused this operation for manual recovery. */
+  lastError?: string;
 }
 
 /** Generic pagination cursor for list responses. */

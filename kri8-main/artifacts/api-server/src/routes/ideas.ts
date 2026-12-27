@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from "express";
+import { createHash } from "node:crypto";
 
-import { db, usersTable, ideasTable } from "@workspace/db";
+import { db, usersTable, ideasTable, idempotencyKeysTable } from "@workspace/db";
 import { eq, and, isNull, sql, desc, ilike, or, lte, lt, gt } from "drizzle-orm";
 import { z } from "zod";
 import { requireAuth, getOrCreateUser } from "./users";
@@ -21,6 +22,7 @@ function serializeIdea(idea: typeof ideasTable.$inferSelect) {
     isUsed: idea.isUsed,
     parentIdeaId: idea.parentIdeaId,
     branchCount: idea.branchCount,
+    isProfileVisible: idea.isProfileVisible,
     createdAt: idea.createdAt.toISOString(),
     updatedAt: idea.updatedAt.toISOString(),
   };
@@ -58,6 +60,7 @@ async function getBranchesFlat(
     isUsed: row.is_used,
     parentIdeaId: row.parent_idea_id ?? null,
     branchCount: row.branch_count ?? 0,
+    isProfileVisible: row.is_profile_visible ?? false,
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
     }));
@@ -94,6 +97,7 @@ const createIdeaSchema = z.object({
   notes: z.string().max(10000).optional(),
   videoEditingNotes: z.string().max(10000).optional(),
   customDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  isProfileVisible: z.boolean().optional(),
 }).strict();
 
 const updateIdeaSchema = z.object({
@@ -105,6 +109,7 @@ const updateIdeaSchema = z.object({
   customDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   usedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   isUsed: z.boolean().optional(),
+  isProfileVisible: z.boolean().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "At least one field is required");
 
 const createBranchSchema = z.object({
@@ -216,12 +221,36 @@ router.post("/", authenticate, validateBody(createIdeaSchema), async (req: any, 
     const clerkUserId = req.clerkUserId as string;
     const user = await getUser(clerkUserId, "");
 
-    const { title, insight, origin, notes, videoEditingNotes, customDate } = req.body;
+    const { title, insight, origin, notes, videoEditingNotes, customDate, isProfileVisible } = req.body;
+    const rawIdempotencyKey = req.get("Idempotency-Key");
+    const idempotencyKey = typeof rawIdempotencyKey === "string" ? rawIdempotencyKey.trim() : undefined;
+    if (idempotencyKey && !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
+      res.status(400).json({ error: "Invalid Idempotency-Key" });
+      return;
+    }
+    const requestHash = createHash("sha256").update(JSON.stringify(req.body)).digest("hex");
     const today = new Date().toISOString().split("T")[0];
 
-    const [idea] = await database
-      .insert(ideasTable)
-      .values({
+    const result = await database.transaction(async (tx) => {
+      if (idempotencyKey) {
+        const lockKey = `idempotency:ideas:${user.id}:${idempotencyKey}`;
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
+        const existing = await tx.select().from(idempotencyKeysTable).where(and(
+          eq(idempotencyKeysTable.userId, user.id),
+          eq(idempotencyKeysTable.scope, "POST:/ideas"),
+          eq(idempotencyKeysTable.key, idempotencyKey),
+        )).limit(1);
+        if (existing[0]) {
+          if (existing[0].requestHash !== requestHash) return { kind: "mismatch" as const };
+          return {
+            kind: "replay" as const,
+            statusCode: existing[0].statusCode,
+            response: existing[0].response,
+          };
+        }
+      }
+
+      const [idea] = await tx.insert(ideasTable).values({
         userId: user.id,
         title,
         insight: insight || null,
@@ -230,10 +259,28 @@ router.post("/", authenticate, validateBody(createIdeaSchema), async (req: any, 
         videoEditingNotes: videoEditingNotes || null,
         createdDate: today,
         customDate: customDate || null,
-      })
-      .returning();
+        isProfileVisible: isProfileVisible ?? false,
+      }).returning();
+      const response = serializeIdea(idea);
 
-    res.status(201).json(serializeIdea(idea));
+      if (idempotencyKey) {
+        await tx.insert(idempotencyKeysTable).values({
+          userId: user.id,
+          scope: "POST:/ideas",
+          key: idempotencyKey,
+          requestHash,
+          statusCode: 201,
+          response,
+        });
+      }
+      return { kind: "created" as const, statusCode: 201, response };
+    });
+
+    if ("kind" in result && result.kind === "mismatch") {
+      res.status(409).json({ error: "Idempotency-Key was already used with a different request body" });
+      return;
+    }
+    res.status(result.statusCode).json(result.response);
   } catch (err) {
     req.log.error({ err }, "Failed to create idea");
     res.status(500).json({ error: "Internal server error" });
@@ -391,7 +438,7 @@ router.patch("/:id", authenticate, validateBody(updateIdeaSchema), async (req: a
       res.status(404).json({ error: "Idea not found" }); return;
     }
 
-    const { title, insight, origin, notes, videoEditingNotes, customDate, usedDate, isUsed } = req.body;
+    const { title, insight, origin, notes, videoEditingNotes, customDate, usedDate, isUsed, isProfileVisible } = req.body;
 
     const updates: Partial<typeof ideasTable.$inferInsert> & { updatedAt?: Date } = { updatedAt: new Date() };
     if (title !== undefined) updates.title = title;
@@ -402,6 +449,7 @@ router.patch("/:id", authenticate, validateBody(updateIdeaSchema), async (req: a
     if (customDate !== undefined) updates.customDate = customDate ?? null;
     if (usedDate !== undefined) updates.usedDate = usedDate ?? null;
     if (isUsed !== undefined) updates.isUsed = isUsed;
+    if (isProfileVisible !== undefined) updates.isProfileVisible = isProfileVisible;
 
     const [updated] = await database
       .update(ideasTable)
@@ -435,30 +483,31 @@ router.delete("/:id", authenticate, async (req: any, res): Promise<void> => {
       res.status(404).json({ error: "Idea not found" }); return;
     }
 
-    // Delete this idea and all descendants in one CTE
-    await database.execute(sql`
-      WITH RECURSIVE to_delete AS (
-        SELECT id FROM ideas WHERE id = ${id} AND user_id = ${user.id}
-        UNION ALL
-        SELECT i.id FROM ideas i
-        INNER JOIN to_delete td ON i.parent_idea_id = td.id
-        WHERE i.user_id = ${user.id}
-      )
-      DELETE FROM ideas
-      WHERE user_id = ${user.id}
-        AND id IN (SELECT id FROM to_delete)
-    `);
+    // Keep subtree deletion and parent count maintenance atomic.
+    await database.transaction(async (tx) => {
+      await tx.execute(sql`
+        WITH RECURSIVE to_delete AS (
+          SELECT id FROM ideas WHERE id = ${id} AND user_id = ${user.id}
+          UNION ALL
+          SELECT i.id FROM ideas i
+          INNER JOIN to_delete td ON i.parent_idea_id = td.id
+          WHERE i.user_id = ${user.id}
+        )
+        DELETE FROM ideas
+        WHERE user_id = ${user.id}
+          AND id IN (SELECT id FROM to_delete)
+      `);
 
-    // Decrement parent branch count
-    if (existing[0].parentIdeaId) {
-      await database
-        .update(ideasTable)
-        .set({ branchCount: sql`GREATEST(${ideasTable.branchCount} - 1, 0)`, updatedAt: new Date() })
-        .where(and(
-          eq(ideasTable.id, existing[0].parentIdeaId),
-          eq(ideasTable.userId, user.id),
-        ));
-    }
+      if (existing[0].parentIdeaId) {
+        await tx
+          .update(ideasTable)
+          .set({ branchCount: sql`GREATEST(${ideasTable.branchCount} - 1, 0)`, updatedAt: new Date() })
+          .where(and(
+            eq(ideasTable.id, existing[0].parentIdeaId),
+            eq(ideasTable.userId, user.id),
+          ));
+      }
+    });
 
     res.status(204).send();
   } catch (err) {
@@ -505,22 +554,41 @@ router.post("/:id/branches", authenticate, validateBody(createBranchSchema), asy
     if (parentId === null) { res.status(400).json({ error: "Invalid idea id" }); return; }
 
     const { title, insight, notes, videoEditingNotes } = req.body;
-
-    const parent = await database
-      .select({ id: ideasTable.id })
-      .from(ideasTable)
-      .where(and(eq(ideasTable.id, parentId), eq(ideasTable.userId, user.id)))
-      .limit(1);
-
-    if (!parent.length) {
-      res.status(404).json({ error: "Parent idea not found" }); return;
+    const rawIdempotencyKey = req.get("Idempotency-Key");
+    const idempotencyKey = typeof rawIdempotencyKey === "string" ? rawIdempotencyKey.trim() : undefined;
+    if (idempotencyKey && !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
+      res.status(400).json({ error: "Invalid Idempotency-Key" });
+      return;
     }
-
+    const requestHash = createHash("sha256").update(JSON.stringify(req.body)).digest("hex");
     const today = new Date().toISOString().split("T")[0];
 
-    const [branch] = await database
-      .insert(ideasTable)
-      .values({
+    const result = await database.transaction(async (tx) => {
+      if (idempotencyKey) {
+        const lockKey = `idempotency:branches:${user.id}:${parentId}:${idempotencyKey}`;
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
+        const existing = await tx.select().from(idempotencyKeysTable).where(and(
+          eq(idempotencyKeysTable.userId, user.id),
+          eq(idempotencyKeysTable.scope, `POST:/ideas/${parentId}/branches`),
+          eq(idempotencyKeysTable.key, idempotencyKey),
+        )).limit(1);
+        if (existing[0]) {
+          if (existing[0].requestHash !== requestHash) return { kind: "mismatch" as const };
+          return {
+            kind: "replay" as const,
+            statusCode: existing[0].statusCode,
+            response: existing[0].response,
+          };
+        }
+      }
+
+      const [parentUpdated] = await tx.update(ideasTable)
+        .set({ branchCount: sql`${ideasTable.branchCount} + 1`, updatedAt: new Date() })
+        .where(and(eq(ideasTable.id, parentId), eq(ideasTable.userId, user.id)))
+        .returning({ id: ideasTable.id });
+      if (!parentUpdated) return { kind: "missing" as const };
+
+      const [created] = await tx.insert(ideasTable).values({
         userId: user.id,
         title,
         insight: insight || null,
@@ -528,15 +596,31 @@ router.post("/:id/branches", authenticate, validateBody(createBranchSchema), asy
         videoEditingNotes: videoEditingNotes || null,
         createdDate: today,
         parentIdeaId: parentId,
-      })
-      .returning();
+      }).returning();
+      const response = serializeIdea(created);
 
-    await database
-      .update(ideasTable)
-      .set({ branchCount: sql`${ideasTable.branchCount} + 1`, updatedAt: new Date() })
-      .where(and(eq(ideasTable.id, parentId), eq(ideasTable.userId, user.id)));
+      if (idempotencyKey) {
+        await tx.insert(idempotencyKeysTable).values({
+          userId: user.id,
+          scope: `POST:/ideas/${parentId}/branches`,
+          key: idempotencyKey,
+          requestHash,
+          statusCode: 201,
+          response,
+        });
+      }
+      return { kind: "created" as const, statusCode: 201, response };
+    });
 
-    res.status(201).json(serializeIdea(branch));
+    if (result.kind === "missing") {
+      res.status(404).json({ error: "Parent idea not found" });
+      return;
+    }
+    if (result.kind === "mismatch") {
+      res.status(409).json({ error: "Idempotency-Key was already used with a different request body" });
+      return;
+    }
+    res.status(result.statusCode).json(result.response);
   } catch (err) {
     req.log.error({ err }, "Failed to create branch");
     res.status(500).json({ error: "Internal server error" });

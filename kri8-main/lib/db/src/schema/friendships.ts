@@ -1,4 +1,5 @@
-import { pgTable, serial, text, timestamp, integer, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, timestamp, integer, uniqueIndex, index, check } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { usersTable } from "./users";
@@ -15,6 +16,12 @@ export const friendshipsTable = pgTable(
   },
   (table) => [
     uniqueIndex("unique_friendship").on(table.requesterId, table.addresseeId),
+    uniqueIndex("friendships_pair_unique").on(
+      sql`LEAST(${table.requesterId}, ${table.addresseeId})`,
+      sql`GREATEST(${table.requesterId}, ${table.addresseeId})`,
+    ),
+    check("friendships_no_self", sql`${table.requesterId} <> ${table.addresseeId}`),
+    check("friendships_valid_status", sql`${table.status} IN ('pending', 'accepted', 'rejected')`),
     // Find all requests addressed to a user (pending requests inbox)
     index("idx_friendships_addressee_status").on(table.addresseeId, table.status),
     // Find all friendships for a user in either direction

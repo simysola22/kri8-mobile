@@ -1,10 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@clerk/expo';
 import { useEffect, useState } from 'react';
-import { createApiClient } from '@/api/client';
 import type { User, UserUpdate } from '@/types';
 
-const QUERY_KEY = ['user', 'me'] as const;
 const BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
 
 export class UserApiError extends Error {
@@ -18,7 +16,6 @@ export class UserApiError extends Error {
 }
 
 async function fetchMe(getToken: () => Promise<string | null>): Promise<User> {
-  const api = createApiClient(getToken);
   const res = await fetch(
       `${BASE}/api/users/me`,
     {
@@ -34,10 +31,10 @@ async function fetchMe(getToken: () => Promise<string | null>): Promise<User> {
 
 /** Current authenticated user. */
 export function useCurrentUser() {
-  const { getToken, isSignedIn } = useAuth();
+  const { getToken, isSignedIn, userId: accountId } = useAuth();
 
   return useQuery({
-    queryKey: QUERY_KEY,
+    queryKey: ['user', accountId, 'me'],
     queryFn: () => fetchMe(getToken),
     enabled: !!isSignedIn,
   });
@@ -45,7 +42,7 @@ export function useCurrentUser() {
 
 /** Update the current user's profile. */
 export function useUpdateUser() {
-  const { getToken } = useAuth();
+  const { getToken, userId: accountId } = useAuth();
   const qc = useQueryClient();
 
   return useMutation({
@@ -75,9 +72,9 @@ export function useUpdateUser() {
       return res.json() as Promise<User>;
     },
     onSuccess: (updated) => {
-      qc.setQueryData(QUERY_KEY, updated);
-      void qc.invalidateQueries({ queryKey: ['users', 'search'] });
-      void qc.invalidateQueries({ queryKey: ['social', 'user-search'] });
+      qc.setQueryData(['user', accountId, 'me'], updated);
+      void qc.invalidateQueries({ queryKey: ['users', accountId, 'search'] });
+      void qc.invalidateQueries({ queryKey: ['social', accountId, 'user-search'] });
       void qc.invalidateQueries({ queryKey: ['profile'] });
     },
   });
@@ -90,7 +87,7 @@ export interface UsernameAvailability {
 }
 
 export function useUsernameAvailability(username: string) {
-  const { getToken } = useAuth();
+  const { getToken, userId: accountId } = useAuth();
   const [debouncedUsername, setDebouncedUsername] = useState('');
 
   useEffect(() => {
@@ -99,7 +96,7 @@ export function useUsernameAvailability(username: string) {
   }, [username]);
 
   return useQuery({
-    queryKey: ['users', 'username-availability', debouncedUsername],
+    queryKey: ['users', accountId, 'username-availability', debouncedUsername],
     enabled: debouncedUsername.length >= 3,
     queryFn: async () => {
       const token = await getToken();
@@ -129,10 +126,10 @@ export function useUsernameAvailability(username: string) {
 
 /** Search users by name or username. */
 export function useUserSearch(q: string) {
-  const { getToken } = useAuth();
+  const { getToken, userId: accountId } = useAuth();
 
   return useQuery({
-    queryKey: ['users', 'search', q],
+    queryKey: ['users', accountId, 'search', q],
     queryFn: async () => {
       const token = await getToken();
       const res = await fetch(

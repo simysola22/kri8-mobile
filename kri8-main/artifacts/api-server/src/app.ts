@@ -25,19 +25,14 @@ if (process.env.NODE_ENV !== "development") {
 
 /**
  * Build a CORS origin matcher that allows:
- *  - localhost on any port (local dev)
- *  - *.replit.app / *.replit.dev  (Replit preview & deployments)
- *  - *.vercel.app                  (Vercel preview deployments)
- *  - Any explicit origins in ALLOWED_ORIGIN env var (comma-separated;
- *    use this for production custom domains, e.g. https://kri8.com)
+ *  - localhost on any port (development only)
+ *  - Exact origins in ALLOWED_ORIGIN env var (comma-separated;
+ *    use this for production custom domains, e.g. https://kri8.space)
  */
 function buildCorsOrigin(): CorsOptions["origin"] {
-  const defaultPatterns: RegExp[] = [
-    /^https?:\/\/localhost(:\d+)?$/,
-    /^https:\/\/.+\.replit\.app$/,
-    /^https:\/\/.+\.replit\.dev$/,
-    /^https:\/\/[^.]+\.vercel\.app$/,
-  ];
+  const defaultPatterns: RegExp[] = process.env.NODE_ENV === "development"
+    ? [/^https?:\/\/localhost(:\d+)?$/]
+    : [];
 
   const explicit: string[] = process.env.ALLOWED_ORIGIN
     ? process.env.ALLOWED_ORIGIN.split(",")
@@ -56,10 +51,21 @@ function buildCorsOrigin(): CorsOptions["origin"] {
 }
 
 const app: Express = express();
+app.disable("x-powered-by");
 
-// Trust the reverse proxy (Replit / Railway / any load balancer) so
+// Trust the reverse proxy (Render or another load balancer) so
 // rate-limiting and IP detection work correctly behind X-Forwarded-For headers.
 app.set("trust proxy", 1);
+
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  if (process.env.NODE_ENV !== "development") {
+    res.setHeader("Strict-Transport-Security", "max-age=15552000; includeSubDomains");
+  }
+  next();
+});
 
 app.use(
   pinoHttp({
@@ -92,8 +98,14 @@ app.use(cors({ credentials: true, origin: buildCorsOrigin() }));
 // Authorization: Bearer header so Clerk middleware can validate it normally.
 // This runs before clerkMiddleware so the header is present when Clerk parses it.
 app.use("/api/social/messages", (req, _res, next) => {
-  const token = req.query.token as string | undefined;
-  if (token && !req.headers.authorization) {
+  // EventSource cannot set Authorization headers. Accept a bearer token only
+  // on the GET stream endpoint, never on message writes.
+  if (req.method !== "GET" || !req.path.endsWith("/stream")) {
+    next();
+    return;
+  }
+  const token = req.query.token;
+  if (typeof token === "string" && token.length <= 4096 && !req.headers.authorization) {
     req.headers.authorization = `Bearer ${token}`;
   }
   next();

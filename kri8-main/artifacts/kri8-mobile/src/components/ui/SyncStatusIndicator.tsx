@@ -8,12 +8,14 @@
  *   <SyncStatusIndicator />
  */
 import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Animated } from 'react-native';
+import { Text, StyleSheet, Animated, TouchableOpacity } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useSyncStatus } from '@/hooks/useSyncStatus';
 import { useActiveTheme } from '@/stores/theme';
 
 export function SyncStatusIndicator({ alwaysVisible = false }: { alwaysVisible?: boolean }) {
-  const { status, pendingCount } = useSyncStatus();
+  const { status, pendingCount, pausedCount, isOnline } = useSyncStatus();
+  const router = useRouter();
   const theme = useActiveTheme();
   const opacity = useRef(new Animated.Value(1)).current;
 
@@ -40,15 +42,31 @@ export function SyncStatusIndicator({ alwaysVisible = false }: { alwaysVisible?:
     offline: { color: theme.error, label: 'Offline', dot: '●' },
     syncing: { color: theme.warning, label: 'Syncing…', dot: '↺' },
     pending: { color: theme.warning, label: `${pendingCount} pending`, dot: '●' },
+    attention: { color: theme.error, label: isOnline ? `${pausedCount} need attention` : `${pausedCount} need attention · offline`, dot: '!' },
     synced: { color: theme.success, label: 'Synchronized', dot: '●' },
   }[status];
 
-  return (
-    <Animated.View style={[styles.container, { opacity }]}>
+  const indicator = (
+    <>
       <Text style={[styles.dot, { color: config.color }]}>{config.dot}</Text>
       <Text style={[styles.label, { color: config.color }]}>{config.label}</Text>
-    </Animated.View>
+    </>
   );
+
+  if (status === 'attention') {
+    return (
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Review offline changes that need attention"
+        onPress={() => router.push('/(tabs)/sync-recovery' as never)}
+        activeOpacity={0.75}
+      >
+        <Animated.View style={[styles.container, { opacity }]}>{indicator}</Animated.View>
+      </TouchableOpacity>
+    );
+  }
+
+  return <Animated.View style={[styles.container, { opacity }]}>{indicator}</Animated.View>;
 }
 
 const styles = StyleSheet.create({

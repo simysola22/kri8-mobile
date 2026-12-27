@@ -8,6 +8,17 @@
 import { createStorage } from '@/lib/kv';
 
 const storage = createStorage('kri8-drafts');
+let draftOwner: string | null = null;
+
+/** Select the local draft namespace for the active account. */
+export function setDraftOwner(userId: string | null): void {
+  draftOwner = userId;
+}
+
+function scopedKey(key: string): string {
+  const owner = draftOwner ? encodeURIComponent(draftOwner) : 'anonymous';
+  return `${owner}:${key}`;
+}
 
 // ── Types ─────────────────────────────────────────────────────
 
@@ -40,7 +51,7 @@ function editKey(id: number): string {
 export function saveNewIdeaDraft(partial: Partial<Omit<IdeaDraft, 'ideaId' | 'savedAt'>>): void {
   const existing = getNewIdeaDraft() ?? emptyDraft();
   const draft: IdeaDraft = { ...existing, ...partial, savedAt: Date.now() };
-  storage.set(NEW_IDEA_KEY, JSON.stringify(draft));
+  storage.set(scopedKey(NEW_IDEA_KEY), JSON.stringify(draft));
 }
 
 /** Persist a draft while editing an existing idea. */
@@ -50,31 +61,31 @@ export function saveEditIdeaDraft(
 ): void {
   const existing = getEditIdeaDraft(ideaId) ?? emptyDraft(ideaId);
   const draft: IdeaDraft = { ...existing, ...partial, savedAt: Date.now() };
-  storage.set(editKey(ideaId), JSON.stringify(draft));
+  storage.set(scopedKey(editKey(ideaId)), JSON.stringify(draft));
 }
 
 // ── Restore ───────────────────────────────────────────────────
 
 /** Retrieve a persisted new-idea draft, or null if none. */
 export function getNewIdeaDraft(): IdeaDraft | null {
-  return parseDraft(storage.getString(NEW_IDEA_KEY));
+  return parseDraft(storage.getString(scopedKey(NEW_IDEA_KEY)));
 }
 
 /** Retrieve a persisted edit draft for an existing idea, or null if none. */
 export function getEditIdeaDraft(ideaId: number): IdeaDraft | null {
-  return parseDraft(storage.getString(editKey(ideaId)));
+  return parseDraft(storage.getString(scopedKey(editKey(ideaId))));
 }
 
 // ── Clear ─────────────────────────────────────────────────────
 
 /** Clear the new-idea draft after successful submission. */
 export function clearNewIdeaDraft(): void {
-  storage.delete(NEW_IDEA_KEY);
+  storage.delete(scopedKey(NEW_IDEA_KEY));
 }
 
 /** Clear the edit draft after successful save. */
 export function clearEditIdeaDraft(ideaId: number): void {
-  storage.delete(editKey(ideaId));
+  storage.delete(scopedKey(editKey(ideaId)));
 }
 
 // ── Helpers ───────────────────────────────────────────────────

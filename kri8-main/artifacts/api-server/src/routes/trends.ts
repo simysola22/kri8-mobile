@@ -11,7 +11,7 @@ import {
   type KeywordTrend,
 } from "@workspace/trend-engine";
 import { requireAuth } from "./users";
-import { aiLimiter } from "../middlewares/rateLimit";
+import { aiLimiter, searchLimiter } from "../middlewares/rateLimit";
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const ideaRequestSchema = z.object({
@@ -81,7 +81,7 @@ const analyzeContent = dependencies.analyzeTrendContent ?? analyzeTrendContent;
 const inspire = dependencies.generateInspiration ?? generateInspiration;
 let dashboardCache: { data: unknown; expiresAt: number } | null = null;
 // GET /api/trends/dashboard
-router.get("/dashboard", authenticate, async (req: any, res): Promise<void> => {
+router.get("/dashboard", authenticate, searchLimiter, async (req: any, res): Promise<void> => {
   try {
     if (dashboardCache && dashboardCache.expiresAt > Date.now()) {
       res.json(dashboardCache.data);

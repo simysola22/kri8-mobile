@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
 import express, { type Request, type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
 import { PgDialect, type SQL } from "drizzle-orm/pg-core";
 import { createIdeasRouter } from "../src/routes/ideas.js";
 import { createSocialRouter } from "../src/routes/social.js";
+import internalRouter from "../src/routes/internal.js";
 import type { db } from "@workspace/db";
 
 const testClerkId = "test-clerk-user";
@@ -50,7 +52,7 @@ function fakeSelectDatabase(
   } = {},
 ) {
   let call = 0;
-  const fake = {
+  const fake: Record<string, any> = {
     select() {
       return {
         from() {
@@ -90,6 +92,7 @@ function fakeSelectDatabase(
         },
       };
     },
+    transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback(fake),
   };
   return fake as unknown as typeof db;
 }
@@ -244,9 +247,11 @@ test("messages cannot be read or sent without an accepted friendship", async () 
   };
   const database = fakeSelectDatabase([
     [{ id: 42, clerkUserId: testClerkId, isPublic: true }],
-    [],
+    [], // no block relationship
+    [], // no accepted friendship for message read
     [{ id: 42, clerkUserId: testClerkId, isPublic: true }],
-    [],
+    [], // no block relationship
+    [], // no accepted friendship for message send
   ], {
     onInsert: () => { insertCalled = true; },
   });
@@ -263,6 +268,29 @@ test("messages cannot be read or sent without an accepted friendship", async () 
     assert.equal(sendResponse.status, 403);
     assert.equal(insertCalled, false);
     assert.equal(authCalls, 2);
+  } finally {
+    await server.close();
+  }
+});
+
+test("a block in either direction prevents messaging", async () => {
+  let insertCalled = false;
+  const database = fakeSelectDatabase([
+    [{ id: 42, clerkUserId: testClerkId, isPublic: true }],
+    [{ id: 9 }], // block relationship exists
+  ], {
+    onInsert: () => { insertCalled = true; },
+  });
+  const server = await start(makeApp(createSocialRouter({ database, authenticate })));
+
+  try {
+    const response = await fetch(`${server.url}/messages/13`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Please do not send" }),
+    });
+    assert.equal(response.status, 403);
+    assert.equal(insertCalled, false);
   } finally {
     await server.close();
   }
@@ -286,6 +314,104 @@ test("only a pending friend request addressed to the caller can be answered", as
     });
     assert.equal(response.status, 404);
     assert.equal(updateCalled, false);
+  } finally {
+    await server.close();
+  }
+});
+test("push receipt processing rejects requests without the internal secret", async () => {
+  const previousSecret = process.env.PUSH_RECEIPT_SECRET;
+  process.env.PUSH_RECEIPT_SECRET = "test-only-secret";
+  const server = await start(makeApp(internalRouter));
+
+  try {
+    const response = await fetch(`${server.url}/push-receipts/process`, { method: "POST" });
+    assert.equal(response.status, 401);
+  } finally {
+    if (previousSecret === undefined) delete process.env.PUSH_RECEIPT_SECRET;
+    else process.env.PUSH_RECEIPT_SECRET = previousSecret;
+    await server.close();
+  }
+});
+
+test("idea creation replays the stored response for a matching idempotency key", async () => {
+  const body = { title: "A reliable idea" };
+  const requestHash = createHash("sha256").update(JSON.stringify(body)).digest("hex");
+  let insertCalled = false;
+  const storedResponse = { id: 123, title: body.title };
+  const database = fakeSelectDatabase([[{
+    userId: 42,
+    scope: "POST:/ideas",
+    key: "offline-create-123",
+    requestHash,
+    statusCode: 201,
+    response: storedResponse,
+  }]], { onInsert: () => { insertCalled = true; } });
+  const server = await start(makeApp(createIdeasRouter({ database, authenticate, getUser: getTestUser })));
+
+  try {
+    const response = await fetch(`${server.url}/`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "Idempotency-Key": "offline-create-123" },
+      body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 201);
+    assert.deepEqual(await response.json(), storedResponse);
+    assert.equal(insertCalled, false);
+  } finally {
+    await server.close();
+  }
+});
+
+test("idea creation rejects an idempotency key reused with a different body", async () => {
+  const body = { title: "A different idea" };
+  let insertCalled = false;
+  const database = fakeSelectDatabase([[{
+    userId: 42,
+    scope: "POST:/ideas",
+    key: "offline-create-123",
+    requestHash: "different-request-hash",
+    statusCode: 201,
+    response: { id: 123, title: "Original idea" },
+  }]], { onInsert: () => { insertCalled = true; } });
+  const server = await start(makeApp(createIdeasRouter({ database, authenticate, getUser: getTestUser })));
+
+  try {
+    const response = await fetch(`${server.url}/`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "Idempotency-Key": "offline-create-123" },
+      body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 409);
+    assert.equal(insertCalled, false);
+  } finally {
+    await server.close();
+  }
+});
+
+test("branch creation replays the stored response for a matching idempotency key", async () => {
+  const body = { title: "A branch idea" };
+  const requestHash = createHash("sha256").update(JSON.stringify(body)).digest("hex");
+  let insertCalled = false;
+  const storedResponse = { id: 456, title: body.title, parentIdeaId: 123 };
+  const database = fakeSelectDatabase([[{ id: 123, userId: 42 }], [{
+    userId: 42,
+    scope: "POST:/ideas/123/branches",
+    key: "offline-branch-123",
+    requestHash,
+    statusCode: 201,
+    response: storedResponse,
+  }]], { onInsert: () => { insertCalled = true; } });
+  const server = await start(makeApp(createIdeasRouter({ database, authenticate, getUser: getTestUser })));
+
+  try {
+    const response = await fetch(`${server.url}/123/branches`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "Idempotency-Key": "offline-branch-123" },
+      body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 201);
+    assert.deepEqual(await response.json(), storedResponse);
+    assert.equal(insertCalled, false);
   } finally {
     await server.close();
   }

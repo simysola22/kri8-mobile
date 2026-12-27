@@ -47,7 +47,7 @@ export default function CaptureScreen() {
   const handleSave = useCallback(async () => {
     if (!title.trim()) return;
     try {
-      await createIdea.mutateAsync({
+      const result = await createIdea.mutateAsync({
         title: title.trim(),
         insight: insight.trim() || undefined,
         notes: notes.trim() || undefined,
@@ -59,15 +59,20 @@ export default function CaptureScreen() {
       setNotes('');
       setOrigin('');
       draft.clearDraft();
+      if ('queuedOffline' in result) {
+        Alert.alert(
+          'Saved locally',
+          'Your idea is safely queued on this device and will synchronize when you reconnect.',
+        );
+        return;
+      }
       router.push('/(tabs)/ideas');
     } catch (error) {
       await notifyError();
-      if (error instanceof Error && /network|offline|fetch/i.test(error.message)) {
-        Alert.alert(
-          'Saved locally',
-          'Your idea is queued and will synchronize when you reconnect.',
-        );
-      }
+      Alert.alert(
+        'Could not save idea',
+        error instanceof Error ? error.message : 'Please try again. Your draft remains available.',
+      );
     }
   }, [title, insight, notes, origin, createIdea, router, draft]);
 

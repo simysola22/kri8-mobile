@@ -18,6 +18,16 @@ import { analytics } from './analytics/AnalyticsService';
 
 const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
 
+async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 // ── Types ─────────────────────────────────────────────────────
 
 export type NotificationCategory =
@@ -95,7 +105,7 @@ async function setupNotificationCategories(): Promise<void> {
  * Request permissions, set up channels/categories, and register the push token.
  * Call once after the user signs in.
  */
-export async function setupNotifications(token: string, userId: number): Promise<void> {
+export async function setupNotifications(token: string): Promise<void> {
   await setupAndroidChannels();
 
   const { status: existing } = await Notifications.getPermissionsAsync();
@@ -112,16 +122,33 @@ export async function setupNotifications(token: string, userId: number): Promise
   // Register push token with the backend
   try {
     const tokenData = await Notifications.getExpoPushTokenAsync();
-    await fetch(`${API_BASE}/api/users/me/push-token`, {
+    await fetchWithTimeout(`${API_BASE}/api/users/me/push-token`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ token: tokenData.data, platform: Platform.OS }),
-    });
+    }, 8_000);
   } catch {
     // Non-fatal — push tokens can be re-registered on next launch
+  }
+}
+
+/** Remove the current device token before the user signs out. */
+export async function unregisterNotifications(authToken: string): Promise<void> {
+  try {
+    const tokenData = await Notifications.getExpoPushTokenAsync();
+    await fetchWithTimeout(`${API_BASE}/api/users/me/push-token`, {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${authToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ token: tokenData.data }),
+    }, 2_500);
+  } catch {
+    // Sign-out must remain available even if push cleanup cannot reach the API.
   }
 }
 

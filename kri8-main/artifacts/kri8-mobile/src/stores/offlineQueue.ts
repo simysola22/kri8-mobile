@@ -11,20 +11,32 @@ import { createStorage } from '@/lib/kv';
 import type { QueuedMutation } from '@/types';
 
 const storage = createStorage('kri8-offline-queue');
-const QUEUE_KEY = 'queue';
+type StoredMutation = QueuedMutation & { nextRetryAt?: number };
+let queueOwner: string | null = null;
 
-function readQueue(): QueuedMutation[] {
-  const raw = storage.getString(QUEUE_KEY);
+function queueKey(ownerId: string | null = queueOwner): string {
+  // Keep each account's pending work in its own storage namespace.
+  const owner = ownerId ? encodeURIComponent(ownerId) : 'anonymous';
+  return `queue:${owner}`;
+}
+
+/** Select the local queue for the currently authenticated account. */
+export function setQueueOwner(userId: string | null): void {
+  queueOwner = userId;
+}
+
+function readQueue(ownerId?: string): StoredMutation[] {
+  const raw = storage.getString(queueKey(ownerId ?? queueOwner));
   if (!raw) return [];
   try {
-    return JSON.parse(raw) as QueuedMutation[];
+    return JSON.parse(raw) as StoredMutation[];
   } catch {
     return [];
   }
 }
 
-function writeQueue(queue: QueuedMutation[]): void {
-  storage.set(QUEUE_KEY, JSON.stringify(queue));
+function writeQueue(queue: StoredMutation[], ownerId?: string): void {
+  storage.set(queueKey(ownerId ?? queueOwner), JSON.stringify(queue));
 }
 
 // ── Public API ────────────────────────────────────────────────
@@ -47,38 +59,82 @@ export function enqueue(
 }
 
 /** Remove a successfully synced mutation by id. */
-export function dequeue(id: string): void {
-  const queue = readQueue().filter((m) => m.id !== id);
-  writeQueue(queue);
+export function dequeue(id: string, ownerId?: string): void {
+  const queue = readQueue(ownerId).filter((m) => m.id !== id);
+  writeQueue(queue, ownerId);
 }
 
-/** Increment retry counter; remove if max retries exceeded. */
-export function incrementRetry(id: string): boolean {
-  const queue = readQueue();
+/** Increment retry counter; retain the mutation when the retry budget is reached. */
+export function incrementRetry(id: string, ownerId?: string, reason?: string): boolean {
+  const queue = readQueue(ownerId);
   const idx = queue.findIndex((m) => m.id === id);
   if (idx === -1) return false;
   const item = queue[idx]!;
   if (item.retryCount >= item.maxRetries) {
-    queue.splice(idx, 1);
-    writeQueue(queue);
-    return false; // dropped
+    // Never silently delete user-created work. Keep it queued for a later
+    // manual/reconnect retry; the UI can surface a paused-sync state.
+    return false;
   }
   item.retryCount += 1;
-  writeQueue(queue);
-  return true; // still queued
+  if (reason) item.lastError = reason;
+  item.nextRetryAt = Date.now() + Math.min(60_000, 1_000 * (2 ** (item.retryCount - 1)));
+  writeQueue(queue, ownerId);
+  return item.retryCount < item.maxRetries;
 }
 
-/** Return all queued mutations ordered by timestamp. */
-export function getQueue(): QueuedMutation[] {
-  return readQueue();
+/** Mark a mutation as requiring explicit recovery instead of automatic replay. */
+export function pauseMutation(id: string, ownerId?: string, reason?: string): void {
+  const queue = readQueue(ownerId);
+  const item = queue.find((mutation) => mutation.id === id);
+  if (!item) return;
+  item.retryCount = item.maxRetries;
+  if (reason) item.lastError = reason;
+  delete item.nextRetryAt;
+  writeQueue(queue, ownerId);
 }
 
-/** Return the number of pending mutations. */
-export function getQueueSize(): number {
-  return readQueue().length;
+/** Return retryable mutations in stable FIFO order. Paused work is not
+ * automatically replayed after its retry budget is exhausted. */
+export function getQueue(ownerId?: string): QueuedMutation[] {
+  return readQueue(ownerId)
+    .filter((mutation) => mutation.retryCount < mutation.maxRetries && (mutation.nextRetryAt ?? 0) <= Date.now())
+    .sort((a, b) => a.timestamp - b.timestamp);
 }
 
-/** Clear the entire queue (e.g. on sign-out). */
-export function clearQueue(): void {
-  storage.delete(QUEUE_KEY);
+/** Return mutations that need user attention after exhausting retries. */
+export function getPausedQueue(ownerId?: string): QueuedMutation[] {
+  return readQueue(ownerId)
+    .filter((mutation) => mutation.retryCount >= mutation.maxRetries)
+    .sort((a, b) => a.timestamp - b.timestamp);
+}
+
+/** Remove a queued mutation only after an explicit user decision. */
+export function discardQueuedMutation(id: string, ownerId?: string): boolean {
+  const queue = readQueue(ownerId);
+  const next = queue.filter((mutation) => mutation.id !== id);
+  if (next.length === queue.length) return false;
+  writeQueue(next, ownerId);
+  return true;
+}
+
+/** Explicitly make a paused mutation eligible for another sync attempt. */
+export function retryQueuedMutation(id: string, ownerId?: string): boolean {
+  const queue = readQueue(ownerId);
+  const item = queue.find((mutation) => mutation.id === id);
+  if (!item) return false;
+  item.retryCount = 0;
+  delete item.nextRetryAt;
+  delete item.lastError;
+  writeQueue(queue, ownerId);
+  return true;
+}
+
+/** Return all pending mutations, including paused items requiring attention. */
+export function getQueueSize(ownerId?: string): number {
+  return readQueue(ownerId).length;
+}
+
+/** Clear only the active account's queue. */
+export function clearQueue(ownerId?: string): void {
+  storage.delete(queueKey(ownerId ?? queueOwner));
 }

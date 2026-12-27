@@ -1,30 +1,47 @@
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+import { getAuth } from "@clerk/express";
 
 const windowMs = 15 * 60 * 1000; // 15 minutes
 
-/** Global catch-all: 300 req / 15 min per IP */
+/** Prefer per-account limits so shared Wi-Fi users do not throttle each other. */
+function accountOrIpKey(req: any): string {
+  const devUserId = req.__devUserId as string | undefined;
+  if (devUserId) return 'user:' + devUserId;
+  try {
+    const userId = getAuth(req)?.userId;
+    if (userId) return 'user:' + userId;
+  } catch {
+    // Unauthenticated/public requests fall back to the client IP.
+  }
+  return 'ip:' + ipKeyGenerator(req.ip ?? '127.0.0.1');
+}
+
+/** Global catch-all: 1,200 req / 15 min per account (IP fallback) */
 export const globalLimiter = rateLimit({
   windowMs,
-  max: 300,
+  max: 1200,
+  keyGenerator: accountOrIpKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { error: "Too many requests, please try again later." },
 });
 
-/** Writes (POST/PATCH/DELETE): 60 req / 15 min per IP */
+/** Writes (POST/PATCH/DELETE): 60 req / 15 min per account (IP fallback) */
 export const writeLimiter = rateLimit({
   windowMs,
   max: 60,
+  keyGenerator: accountOrIpKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { error: "Write rate limit exceeded, please slow down." },
   skip: (req) => req.method === "GET" || req.method === "HEAD",
 });
 
-/** Search: 120 req / 15 min per IP (still needs to feel snappy) */
+/** Search: 120 req / 15 min per account (still needs to feel snappy) */
 export const searchLimiter = rateLimit({
   windowMs,
   max: 120,
+  keyGenerator: accountOrIpKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { error: "Search rate limit exceeded." },
@@ -39,15 +56,12 @@ export const sseLimiter = rateLimit({
   message: { error: "Too many streaming connections." },
 });
 
-/** Shared limit for routes that invoke paid AI APIs. */
+/** Per-account limit for routes that invoke paid AI APIs. */
 export const aiLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 5,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { error: "AI request limit exceeded. Please try again later.", code: "AI_RATE_LIMITED" },
-  keyGenerator: (req) => {
-    const userId = (req as typeof req & { clerkUserId?: string }).clerkUserId;
-    return userId ? `user:${userId}` : `ip:${ipKeyGenerator(req.ip ?? "127.0.0.1")}`;
-  },
+  keyGenerator: accountOrIpKey,
 });

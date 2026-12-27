@@ -10,7 +10,7 @@
  *  - Supports AppState changes (app resume → re-sync).
  *  - Background fetch is registered separately via registerBackgroundSync().
  */
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect, useCallback, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { useAuth } from '@clerk/expo';
@@ -18,15 +18,18 @@ import {
   getQueue,
   dequeue,
   incrementRetry,
+  pauseMutation,
   getQueueSize,
 } from '@/stores/offlineQueue';
 import { analytics } from '@/services/analytics/AnalyticsService';
+import { queryClient } from '@/api/queryClient';
 import type { QueuedMutation } from '@/types';
 
 const BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
 
 type SyncStateListener = (isSyncing: boolean) => void;
 const syncStateListeners = new Set<SyncStateListener>();
+const activeSyncUsers = new Set<string>();
 
 export function subscribeSyncState(listener: SyncStateListener): () => void {
   syncStateListeners.add(listener);
@@ -39,51 +42,84 @@ function broadcastSyncState(isSyncing: boolean): void {
 
 // ── Internal sync runner (exported for background fetch use) ───
 
-export async function runSync(getToken: () => Promise<string | null>): Promise<void> {
-  const queue = getQueue();
+export async function runSync(
+  getToken: () => Promise<string | null>,
+  ownerId?: string,
+  getCurrentUserId?: () => string | null | undefined,
+): Promise<void> {
+  if (!ownerId || activeSyncUsers.has(ownerId)) return;
+  const queue = getQueue(ownerId);
   if (queue.length === 0) return;
 
-  const token = await getToken();
-  if (!token) return;
+  activeSyncUsers.add(ownerId);
+  broadcastSyncState(true);
+  try {
+    const token = await getToken();
+    if (!token || (getCurrentUserId && getCurrentUserId() !== ownerId)) return;
 
-  let successCount = 0;
-  let failCount = 0;
+    let successCount = 0;
+    let failCount = 0;
 
-  for (const mutation of queue) {
-    try {
-      await replayMutation(mutation, token);
-      dequeue(mutation.id);
-      successCount++;
-    } catch (error) {
-      const status =
-        error instanceof Error &&
-        typeof (error as Error & { status?: unknown }).status === 'number'
-          ? (error as Error & { status: number }).status
-          : undefined;
+    for (const mutation of queue) {
+      if (getCurrentUserId && getCurrentUserId() !== ownerId) break;
+      try {
+        await replayMutation(mutation, token);
+        dequeue(mutation.id, ownerId);
+        successCount++;
+      } catch (error) {
+        const status =
+          error instanceof Error &&
+          typeof (error as Error & { status?: unknown }).status === 'number'
+            ? (error as Error & { status: number }).status
+            : undefined;
 
-      // Client errors are permanent for this payload. Retrying them on every
-      // reconnect hides invalid input and needlessly drains the queue.
-      if (status !== undefined && status >= 400 && status < 500) {
-        dequeue(mutation.id);
+        // Network failures do not consume the retry budget for every queued
+        // item. Stop and wait for the connectivity listener to run again.
+        if (status === undefined) {
+          failCount++;
+          break;
+        }
+
+        // Authentication failures affect the whole session, not the queued
+        // payload. Stop here and leave every mutation untouched.
+        if (status === 401 || status === 403) {
+          failCount++;
+          break;
+        }
+
+        // Permanent client errors need explicit recovery, not endless retries.
+        // Keep the original payload in storage for the user to inspect/retry.
+        if (status >= 400 && status < 500 && status !== 408 && status !== 425 && status !== 429) {
+          pauseMutation(mutation.id, ownerId, `HTTP ${status}`);
+          console.warn(`[SyncEngine] Mutation ${mutation.id} needs attention (HTTP ${status}); retained and paused`);
+          failCount++;
+          continue;
+        }
+
+        const stillQueued = incrementRetry(mutation.id, ownerId, `HTTP ${status}`);
+        if (!stillQueued) {
+          console.warn(`[SyncEngine] Paused mutation ${mutation.id} after repeated failures; it remains queued`);
+        }
         failCount++;
-        continue;
-      }
 
-      const stillQueued = incrementRetry(mutation.id);
-      if (!stillQueued) {
-        console.warn(`[SyncEngine] Dropped mutation ${mutation.id} after max retries`);
+        // Back off the whole queue after throttling or transient server errors.
+        if (status === 408 || status === 425 || status === 429 || status >= 500) {
+          break;
+        }
       }
-      failCount++;
     }
-  }
 
-  if (successCount > 0) {
-    analytics.track('offline_sync_completed', { successCount, failCount });
-  } else if (failCount > 0) {
-    analytics.track('offline_sync_failed', { failCount });
+    if (successCount > 0) {
+      void queryClient.invalidateQueries({ queryKey: ['ideas', ownerId] });
+      analytics.track('offline_sync_completed', { successCount, failCount });
+    } else if (failCount > 0) {
+      analytics.track('offline_sync_failed', { failCount });
+    }
+  } finally {
+    activeSyncUsers.delete(ownerId);
+    broadcastSyncState(false);
   }
 }
-
 async function replayMutation(
   mutation: QueuedMutation,
   token: string,
@@ -93,10 +129,13 @@ async function replayMutation(
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
+      ...(mutation.idempotencyKey ? { 'Idempotency-Key': mutation.idempotencyKey } : {}),
     },
     body: mutation.body ? JSON.stringify(mutation.body) : undefined,
   });
-  if (!res.ok) {
+  // DELETE is idempotent for queue replay: a previous attempt may have
+  // completed server-side even if the client never received its response.
+  if (!res.ok && !(mutation.method === 'DELETE' && res.status === 404)) {
     const error = new Error(`Sync failed: ${res.status}`);
     Object.assign(error, { status: res.status });
     throw error;
@@ -106,29 +145,22 @@ async function replayMutation(
 // ── Hook ───────────────────────────────────────────────────────
 
 export function useOfflineSync() {
-  const { getToken, isSignedIn } = useAuth();
-  const isSyncing = useRef(false);
+  const { getToken, isSignedIn, userId } = useAuth();
+  const currentUserIdRef = useRef(userId);
+  useEffect(() => { currentUserIdRef.current = userId; }, [userId]);
 
   const drainQueue = useCallback(async () => {
-    if (isSyncing.current || !isSignedIn) return;
-    if (getQueueSize() === 0) return;
-
-    isSyncing.current = true;
-    broadcastSyncState(true);
-    try {
-      await runSync(getToken);
-    } finally {
-      isSyncing.current = false;
-      broadcastSyncState(false);
-    }
-  }, [getToken, isSignedIn]);
+    if (!isSignedIn || !userId || activeSyncUsers.has(userId)) return;
+    if (getQueueSize(userId) === 0) return;
+    await runSync(getToken, userId, () => currentUserIdRef.current);
+  }, [getToken, isSignedIn, userId]);
 
   // ── Network reconnect ───────────────────────────────────────
   useEffect(() => {
     const unsubscribeNet = NetInfo.addEventListener((state) => {
       const isOnline =
         state.isConnected === true && state.isInternetReachable === true;
-      if (isOnline && getQueueSize() > 0) {
+      if (isOnline && userId && getQueueSize(userId) > 0) {
         void drainQueue();
       }
     });
@@ -142,7 +174,7 @@ export function useOfflineSync() {
   // ── App resume (foreground) ─────────────────────────────────
   useEffect(() => {
     const handleAppState = (nextState: AppStateStatus) => {
-      if (nextState === 'active' && getQueueSize() > 0) {
+      if (nextState === 'active' && userId && getQueueSize(userId) > 0) {
         void drainQueue();
       }
     };

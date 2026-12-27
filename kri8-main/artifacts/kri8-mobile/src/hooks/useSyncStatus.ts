@@ -6,24 +6,28 @@
  */
 import { useState, useEffect, useCallback } from 'react';
 import NetInfo from '@react-native-community/netinfo';
-import { getQueueSize } from '@/stores/offlineQueue';
+import { getQueueSize, getPausedQueue } from '@/stores/offlineQueue';
 import { subscribeSyncState } from './useOfflineSync';
 
-export type SyncStatus = 'synced' | 'syncing' | 'pending' | 'offline';
+export type SyncStatus = 'synced' | 'syncing' | 'pending' | 'offline' | 'attention';
 
 export interface UseSyncStatusResult {
   status: SyncStatus;
   pendingCount: number;
+  pausedCount: number;
   isOnline: boolean;
+  isSyncing: boolean;
 }
 
 export function useSyncStatus(): UseSyncStatusResult {
   const [isOnline, setIsOnline] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
+  const [pausedCount, setPausedCount] = useState(0);
 
   const refresh = useCallback(() => {
     setPendingCount(getQueueSize());
+    setPausedCount(getPausedQueue().length);
   }, []);
 
   useEffect(() => {
@@ -47,10 +51,11 @@ export function useSyncStatus(): UseSyncStatusResult {
   }, [refresh]);
 
   let status: SyncStatus;
-  if (!isOnline) status = 'offline';
+  if (pausedCount > 0) status = 'attention';
+  else if (!isOnline) status = 'offline';
   else if (isSyncing) status = 'syncing';
   else if (pendingCount > 0) status = 'pending';
   else status = 'synced';
 
-  return { status, pendingCount, isOnline };
+  return { status, pendingCount, pausedCount, isOnline, isSyncing };
 }

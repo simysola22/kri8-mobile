@@ -23,6 +23,10 @@ import {
   useConversations,
   useSearchUsers,
   useSendFriendRequest,
+  useRemoveFriend,
+  useBlockUser,
+  useBlockedUsers,
+  useUnblockUser,
 } from '@/hooks/useSocial';
 import { tapMedium } from '@/lib/haptics';
 import type { Conversation, UserPublic, FriendRequest } from '@/types';
@@ -56,6 +60,10 @@ export default function CommunityScreen() {
     useSearchUsers(search);
   const sendRequest = useSendFriendRequest();
   const respond = useRespondToFriendRequest();
+  const removeFriend = useRemoveFriend();
+  const blockUser = useBlockUser();
+  const { data: blockedUsers = [] } = useBlockedUsers();
+  const unblockUser = useUnblockUser();
 
   const pendingRequests = friends?.pendingReceived ?? [];
   const friendIds = new Set((friends?.friends ?? []).map((user) => user.id));
@@ -74,6 +82,40 @@ export default function CommunityScreen() {
     if (friendIds.has(userId)) return 'friend';
     if (pendingSentIds.has(userId) || pendingReceivedIds.has(userId)) return 'pending';
     return 'add';
+  };
+
+  const handleRemoveFriend = (user: UserPublic) => {
+    Alert.alert(
+      'Remove friend?',
+      `Remove ${user.name ?? user.username ?? 'this person'} from your friends? You can send a new request later.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: () => removeFriend.mutate(user.id, {
+            onError: (error) => Alert.alert('Could not remove friend', getErrorMessage(error)),
+          }),
+        },
+      ],
+    );
+  };
+
+  const handleBlockUser = (user: UserPublic) => {
+    Alert.alert(
+      'Block user?',
+      `Block ${user.name ?? user.username ?? 'this person'}? They will no longer be able to friend or message you, and existing friendship will end.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Block',
+          style: 'destructive',
+          onPress: () => blockUser.mutate(user.id, {
+            onError: (error) => Alert.alert('Could not block user', getErrorMessage(error)),
+          }),
+        },
+      ],
+    );
   };
 
   const handleSendRequest = async (user: UserPublic) => {
@@ -145,7 +187,8 @@ export default function CommunityScreen() {
                       user={user}
                       state={getFriendState(user.id)}
                       onAdd={() => void handleSendRequest(user)}
-                      disabled={sendRequest.isPending}
+                      onBlock={() => handleBlockUser(user)}
+                      disabled={sendRequest.isPending || blockUser.isPending}
                     />
                   ))}
                 </View>
@@ -214,7 +257,23 @@ export default function CommunityScreen() {
             )}
           </>
         }
-        renderItem={({ item }) => <FriendRow user={item} />}
+        renderItem={({ item }) => <FriendRow user={item} onRemove={() => handleRemoveFriend(item)} onBlock={() => handleBlockUser(item)} />}
+        ListFooterComponent={
+          blockedUsers.length > 0 ? (
+            <View style={styles.blockedSection}>
+              <Text style={[styles.sectionTitle, { color: theme.text }]}>Blocked accounts</Text>
+              {blockedUsers.map((user) => (
+                <BlockedRow
+                  key={user.id}
+                  user={user}
+                  onUnblock={() => unblockUser.mutate(user.id, {
+                    onError: (error) => Alert.alert('Could not unblock user', getErrorMessage(error)),
+                  })}
+                />
+              ))}
+            </View>
+          ) : null
+        }
         ListEmptyComponent={
           !isLoading && !isFriendsError ? (
             <View style={styles.empty}>
@@ -230,12 +289,30 @@ export default function CommunityScreen() {
   );
 }
 
-function FriendRow({ user }: { user: UserPublic }) {
+function BlockedRow({ user, onUnblock }: { user: UserPublic; onUnblock: () => void }) {
   const theme = useActiveTheme();
   return (
-    <Link href={`/(tabs)/community/messages/${user.id}`} asChild>
-      <TouchableOpacity activeOpacity={0.85}>
-        <GlassCard style={styles.friendCard}>
+    <GlassCard style={styles.blockedRow}>
+      <Avatar uri={user.avatarUrl} name={user.name ?? user.username} size="sm" />
+      <View style={styles.friendInfo}>
+        <Text style={[styles.friendName, { color: theme.text }]} numberOfLines={1}>
+          {user.name ?? user.username ?? 'Unknown'}
+        </Text>
+        {user.username && <Text style={[styles.friendUsername, { color: theme.textMuted }]}>@{user.username}</Text>}
+      </View>
+      <TouchableOpacity onPress={onUnblock} style={styles.removeFriendButton}>
+        <Text style={[styles.removeFriendText, { color: theme.accent }]}>Unblock</Text>
+      </TouchableOpacity>
+    </GlassCard>
+  );
+}
+
+function FriendRow({ user, onRemove, onBlock }: { user: UserPublic; onRemove: () => void; onBlock: () => void }) {
+  const theme = useActiveTheme();
+  return (
+    <GlassCard style={styles.friendCard}>
+      <Link href={`/(tabs)/community/messages/${user.id}`} asChild>
+        <TouchableOpacity style={styles.friendIdentity} activeOpacity={0.85}>
           <Avatar uri={user.avatarUrl} name={user.name ?? user.username} size="md" />
           <View style={styles.friendInfo}>
             <Text style={[styles.friendName, { color: theme.text }]} numberOfLines={1} ellipsizeMode="tail">
@@ -248,9 +325,17 @@ function FriendRow({ user }: { user: UserPublic }) {
             )}
           </View>
           <Text style={[styles.arrow, { color: theme.textFaint }]}>→</Text>
-        </GlassCard>
-      </TouchableOpacity>
-    </Link>
+        </TouchableOpacity>
+      </Link>
+      <View style={styles.friendActions}>
+        <TouchableOpacity onPress={onRemove} accessibilityRole="button" accessibilityLabel={`Remove ${user.name ?? user.username ?? 'friend'}`} style={styles.removeFriendButton}>
+          <Text style={[styles.removeFriendText, { color: theme.textMuted }]}>Remove</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={onBlock} accessibilityRole="button" accessibilityLabel={`Block ${user.name ?? user.username ?? 'friend'}`} style={styles.removeFriendButton}>
+          <Text style={[styles.removeFriendText, { color: '#F87171' }]}>Block</Text>
+        </TouchableOpacity>
+      </View>
+    </GlassCard>
   );
 }
 
@@ -297,11 +382,13 @@ function DiscoverRow({
   user,
   state,
   onAdd,
+  onBlock,
   disabled,
 }: {
   user: UserPublic;
   state: 'friend' | 'pending' | 'add';
   onAdd: () => void;
+  onBlock: () => void;
   disabled: boolean;
 }) {
   const theme = useActiveTheme();
@@ -332,6 +419,15 @@ function DiscoverRow({
       ) : (
         <View style={styles.discoverIdentity}>{identity}</View>
       )}
+      <TouchableOpacity
+        onPress={onBlock}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={`Block ${user.name ?? user.username ?? 'user'}`}
+        style={styles.blockButton}
+      >
+        <Text style={[styles.blockButtonText, { color: theme.textMuted }]}>Block</Text>
+      </TouchableOpacity>
       <TouchableOpacity
         onPress={onAdd}
         disabled={disabled || state !== 'add'}
@@ -426,7 +522,15 @@ const styles = StyleSheet.create({
   conversationCard: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 78 },
   conversationInfo: { flex: 1, gap: 4 },
   messagePreview: { fontSize: 13, lineHeight: 18 },
-  friendCard: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 82 },
+  friendCard: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 82 },
+  blockedSection: { gap: 10, marginTop: 22 },
+  blockedRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64 },
+  friendIdentity: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14, minWidth: 0 },
+  friendActions: { alignItems: 'flex-end', gap: 2 },
+  removeFriendButton: { paddingHorizontal: 8, paddingVertical: 5 },
+  removeFriendText: { fontSize: 11, fontWeight: '700' },
+  blockButton: { paddingHorizontal: 8, paddingVertical: 8 },
+  blockButtonText: { fontSize: 12, fontWeight: '700' },
   friendInfo: { flex: 1, gap: 5 },
   friendName: { fontSize: 17, fontWeight: '600' },
   friendUsername: { fontSize: 14 },

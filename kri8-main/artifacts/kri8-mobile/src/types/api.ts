@@ -47,6 +47,7 @@ export interface Idea {
   isUsed: boolean;
   branchCount: number;
   parentIdeaId: number | null;
+  isProfileVisible?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -62,6 +63,7 @@ export interface IdeaInput {
   notes?: string;
   videoEditingNotes?: string;
   customDate?: string;
+  isProfileVisible?: boolean;
 }
 
 export interface IdeaUpdate {
@@ -73,6 +75,7 @@ export interface IdeaUpdate {
   customDate?: string;
   usedDate?: string;
   isUsed?: boolean;
+  isProfileVisible?: boolean;
 }
 
 export interface IdeaStats {

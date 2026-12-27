@@ -18,6 +18,8 @@ tags:
     description: Social features — friends and messaging
   - name: trends
     description: Trend discovery for content creators
+  - name: internal
+    description: Authenticated internal maintenance operations
 paths:
   /healthz:
     get:
@@ -63,6 +65,71 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/User"
+
+  /users/me/push-token:
+    post:
+      operationId: registerPushToken
+      tags: [users]
+      summary: Register an authenticated device push token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                platform:
+                  type: string
+                  enum: [ios, android, web]
+              required: [token, platform]
+      responses:
+        "204":
+          description: Token registered
+    delete:
+      operationId: unregisterPushToken
+      tags: [users]
+      summary: Unregister a device push token
+      responses:
+        "204":
+          description: Token unregistered
+
+  /internal/push-receipts/process:
+    post:
+      operationId: processPushReceipts
+      tags: [internal]
+      summary: Reconcile pending Expo push delivery receipts
+      description: Intended for a private scheduled job. Requires the PUSH_RECEIPT_SECRET bearer token.
+      security: []
+      parameters:
+        - name: Authorization
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Receipt reconciliation summary
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  processed:
+                    type: integer
+                  invalidTokensRemoved:
+                    type: integer
+                  expiredReceiptsRemoved:
+                    type: integer
+                  expiredIdempotencyKeysRemoved:
+                    type: integer
+                  waiting:
+                    type: integer
+        "401":
+          description: Missing or invalid internal secret
+        "503":
+          description: Receipt processing is not configured
 
   /users/search:
     get:
@@ -116,6 +183,15 @@ paths:
       operationId: createIdea
       tags: [ideas]
       summary: Create a new idea
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Reuse the same key when retrying a create request after a lost response.
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
       requestBody:
         required: true
         content:
@@ -129,6 +205,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Idea"
+        "409":
+          description: Idempotency key was reused with a different request body
 
   /ideas/stats:
     get:
@@ -292,6 +370,14 @@ paths:
       tags: [ideas]
       summary: Create a branch of an idea
       parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Reuse the same key when retrying a create request after a lost response.
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
         - name: id
           in: path
           required: true
@@ -310,6 +396,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Idea"
+        "409":
+          description: Idempotency key was reused with a different request body
 
   /profile/{username}:
     get:
@@ -412,6 +500,66 @@ paths:
                 $ref: "#/components/schemas/FriendRequest"
         "409":
           description: Already friends or request exists
+
+  /social/friends/{userId}:
+    delete:
+      operationId: removeFriend
+      tags: [social]
+      summary: Remove an accepted friend
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Friendship removed
+        "404":
+          description: Friendship not found
+
+  /social/blocks:
+    get:
+      operationId: listBlockedUsers
+      tags: [social]
+      summary: List users blocked by the current user
+      responses:
+        "200":
+          description: Blocked users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UserPublic"
+
+  /social/blocks/{userId}:
+    post:
+      operationId: blockUser
+      tags: [social]
+      summary: Block a user and end any existing friendship
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: User blocked
+    delete:
+      operationId: unblockUser
+      tags: [social]
+      summary: Unblock a user
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: User unblocked
 
   /social/friends/{requestId}/respond:
     patch:
@@ -650,6 +798,8 @@ components:
           type: ["integer", "null"]
         branchCount:
           type: integer
+        isProfileVisible:
+          type: boolean
         createdAt:
           type: string
         updatedAt:
@@ -685,6 +835,8 @@ components:
           type: ["integer", "null"]
         branchCount:
           type: integer
+        isProfileVisible:
+          type: boolean
         createdAt:
           type: string
         updatedAt:
@@ -711,6 +863,8 @@ components:
           type: string
         customDate:
           type: string
+        isProfileVisible:
+          type: boolean
       required: [title]
 
     IdeaUpdate:
@@ -732,6 +886,8 @@ components:
         usedDate:
           type: string
         isUsed:
+          type: boolean
+        isProfileVisible:
           type: boolean
         themePreference:
           type: string

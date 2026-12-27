@@ -5,6 +5,7 @@ import ideasRouter from "./ideas";
 import profileRouter from "./profile";
 import socialRouter from "./social";
 import trendsRouter from "./trends";
+import internalRouter from "./internal";
 
 const router: IRouter = Router();
 
@@ -14,5 +15,6 @@ router.use("/ideas", ideasRouter);
 router.use("/profile", profileRouter);
 router.use("/social", socialRouter);
 router.use("/trends", trendsRouter);
+router.use("/internal", internalRouter);
 
 export default router;
