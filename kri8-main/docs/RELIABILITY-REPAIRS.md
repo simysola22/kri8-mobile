@@ -100,6 +100,7 @@ The current Express rate-limit store and live message-stream registry are proces
 - API responses now include baseline browser security headers; bearer tokens in query strings are accepted only for the legacy GET message-stream endpoint.
 - Expo push sends are batched, message actions include the sender ID and category, and `DeviceNotRegistered` tickets remove stale device tokens. Successful tickets are persisted for receipt reconciliation by the protected `/api/internal/push-receipts/process` endpoint.
 - Trend dashboard provider requests now use the account-aware search limiter.
+- Metro is pinned as a coherent 0.83.8 patch set. That upstream release replaces `image-size` with Metro's own bounded image parsers; the 0.83.3 Expo-pinned set crashed in CI when the dependency was force-upgraded independently.
 
 ## Push receipt scheduler configuration
 
@@ -116,7 +117,7 @@ The current Express rate-limit store and live message-stream registry are proces
 
 ## Verification
 
-GitHub Actions now runs workspace typechecking, mobile typechecking, and API tests for this branch. Physical-device checks are still required for offline queue switching, biometric cold launch, Expo push receipt, and public-profile privacy.
+GitHub Actions on this repair branch is manual-dispatch only to avoid repeated notifications while the work is reviewed. A separate one-time validation branch is used to exercise the frozen dependency graph and full checks. Physical-device checks are still required for offline queue switching, biometric cold launch, Expo push receipt, and public-profile privacy.
 
 
 The reliability workflow also scans reachable repository history with Gitleaks and audits production dependencies for high-severity advisories.
