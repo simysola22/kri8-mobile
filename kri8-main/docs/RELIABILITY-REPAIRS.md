@@ -78,6 +78,29 @@ JOIN ideas AS parent ON parent.id = child.parent_idea_id
 WHERE child.user_id <> parent.user_id;
 ```
 
+Also detect pre-existing parent cycles before rollout. The runtime recursive query now has a cycle guard, but existing cycles should still be reviewed and corrected:
+
+```sql
+WITH RECURSIVE branch_walk(start_id, parent_id, path, has_cycle) AS (
+  SELECT id, parent_idea_id, ARRAY[id], false
+  FROM ideas
+  WHERE parent_idea_id IS NOT NULL
+  UNION ALL
+  SELECT walk.start_id,
+         parent.parent_idea_id,
+         walk.path || parent.id,
+         parent.id = ANY(walk.path)
+  FROM branch_walk AS walk
+  JOIN ideas AS parent ON parent.id = walk.parent_id
+  WHERE NOT walk.has_cycle
+)
+SELECT DISTINCT start_id, path
+FROM branch_walk
+WHERE has_cycle;
+```
+
+Resolve any returned cycles deliberately before applying the migration.
+
 Confirm the generated changes, then apply to production during a controlled deploy. Do not use `push-force`.
 
 ## Deployment configuration
