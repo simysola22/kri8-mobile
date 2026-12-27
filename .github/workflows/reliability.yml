@@ -47,7 +47,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Apply safe dependency security updates
-        run: pnpm audit --fix
+        run: |
+          pnpm audit --fix
+          pnpm install --no-frozen-lockfile
 
       - name: Commit dependency security updates
         run: |
