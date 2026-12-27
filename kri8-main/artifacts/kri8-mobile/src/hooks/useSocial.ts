@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@clerk/expo';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Conversation, FriendsList, FriendRequest, Message, UserPublic } from '@/types';
 
 const BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
@@ -11,6 +11,7 @@ async function apiFetch<T>(
   options?: RequestInit,
 ): Promise<T> {
   const token = await getToken();
+  if (!token) throw new Error('Authentication required');
   const res = await fetch(`${BASE}/api${path}`, {
     ...options,
     headers: {
@@ -179,14 +180,75 @@ export function useRespondToFriendRequest() {
 
 export function useMessages(userId: number) {
   const { getToken, userId: accountId } = useAuth();
-  return useQuery({
+  const [olderMessages, setOlderMessages] = useState<Message[]>([]);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  const [loadOlderError, setLoadOlderError] = useState<string | null>(null);
+
+  const query = useQuery({
     queryKey: ['social', accountId, 'messages', userId],
     queryFn: () =>
-      apiFetch<Message[]>(`/social/messages/${userId}`, getToken),
-    // Poll less aggressively; never poll while the app is backgrounded.
+      apiFetch<Message[]>(`/social/messages/${userId}?limit=50`, getToken),
+    // Poll only the newest page; older pages stay local and are not repeatedly
+    // downloaded every 15 seconds.
     refetchInterval: 15000,
     refetchIntervalInBackground: false,
   });
+
+  useEffect(() => {
+    setOlderMessages([]);
+    setHasOlderMessages(false);
+    setLoadOlderError(null);
+  }, [userId, accountId]);
+
+  useEffect(() => {
+    if (query.data && olderMessages.length === 0) {
+      setHasOlderMessages(query.data.length === 50);
+    }
+  }, [query.data, olderMessages.length]);
+
+  const loadOlder = useCallback(async () => {
+    if (isLoadingOlder || !hasOlderMessages) return;
+    const beforeId = olderMessages[0]?.id ?? query.data?.[0]?.id;
+    if (!beforeId) {
+      setHasOlderMessages(false);
+      return;
+    }
+
+    setIsLoadingOlder(true);
+    setLoadOlderError(null);
+    try {
+      const page = await apiFetch<Message[]>(
+        `/social/messages/${userId}?limit=50&before=${beforeId}`,
+        getToken,
+      );
+      setOlderMessages((current) => {
+        const byId = new Map<number, Message>();
+        for (const message of [...page, ...current]) byId.set(message.id, message);
+        return [...byId.values()].sort((a, b) => a.id - b.id);
+      });
+      setHasOlderMessages(page.length === 50);
+    } catch (error) {
+      setLoadOlderError(error instanceof Error ? error.message : 'Could not load older messages.');
+    } finally {
+      setIsLoadingOlder(false);
+    }
+  }, [getToken, hasOlderMessages, isLoadingOlder, olderMessages, query.data, userId]);
+
+  const messages = useMemo(() => {
+    const byId = new Map<number, Message>();
+    for (const message of [...olderMessages, ...(query.data ?? [])]) byId.set(message.id, message);
+    return [...byId.values()].sort((a, b) => a.id - b.id);
+  }, [olderMessages, query.data]);
+
+  return {
+    ...query,
+    data: messages,
+    loadOlder,
+    hasOlderMessages,
+    isLoadingOlder,
+    loadOlderError,
+  };
 }
 
 export function useSendMessage() {
