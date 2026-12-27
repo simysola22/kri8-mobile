@@ -104,7 +104,7 @@ export function getQueue(ownerId?: string): QueuedMutation[] {
 /** Return the next scheduled retry time for this account, if any. */
 export function getNextRetryAt(ownerId?: string): number | undefined {
   const times = readQueue(ownerId)
-    .filter((mutation) => mutation.retryCount < mutation.maxRetries && mutation.nextRetryAt !== undefined)
+    .filter((mutation) => mutation.retryCount < mutation.maxRetries && mutation.nextRetryAt !== undefined && mutation.nextRetryAt > Date.now())
     .map((mutation) => mutation.nextRetryAt as number);
   return times.length ? Math.min(...times) : undefined;
 }
