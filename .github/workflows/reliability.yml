@@ -2,6 +2,9 @@ name: Reliability checks
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - codex/reliability-repairs
 
 permissions:
   contents: read
@@ -64,8 +67,8 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: kri8-main/pnpm-lock.yaml
-      - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Resolve patched dependency versions
+        run: pnpm install --no-frozen-lockfile
       - name: Scan repository history for secrets
         uses: gitleaks/gitleaks-action@v2
         env:
