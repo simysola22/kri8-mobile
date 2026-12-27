@@ -7,6 +7,11 @@ const router = Router();
 const RECEIPT_DELAY_MS = 15 * 60 * 1000;
 const RECEIPT_BATCH_SIZE = 1000;
 
+export function extractInternalSecret(authorization: string | undefined, cronSecret: string | undefined): string | undefined {
+  const bearer = authorization?.replace(/^Bearer\\s+/i, "");
+  return bearer ?? cronSecret;
+}
+
 function secretMatches(provided: string | undefined, expected: string): boolean {
   if (!provided) return false;
   const left = Buffer.from(provided);
