@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { timingSafeEqual } from "node:crypto";
 import { db, pushReceiptsTable, pushTokensTable, idempotencyKeysTable } from "@workspace/db";
-import { and, asc, eq, lt } from "drizzle-orm";
+import { and, asc, eq, inArray, lt } from "drizzle-orm";
 
 const router = Router();
 const RECEIPT_DELAY_MS = 15 * 60 * 1000;
@@ -104,14 +104,16 @@ router.post("/push-receipts/process", async (req, res): Promise<void> => {
       }
     }
 
+    let invalidTokensRemoved = 0;
     if (invalidTokens.length) {
       // A device token may have been re-registered under another account
       // since this receipt was created. Delete only the original owner/token pair.
       for (const row of invalidTokens) {
-        await db.delete(pushTokensTable).where(and(
+        const removed = await db.delete(pushTokensTable).where(and(
           eq(pushTokensTable.token, row.token),
           eq(pushTokensTable.userId, row.userId),
-        ));
+        )).returning({ id: pushTokensTable.id });
+        invalidTokensRemoved += removed.length;
       }
     }
     if (completedIds.length) {
@@ -120,7 +122,7 @@ router.post("/push-receipts/process", async (req, res): Promise<void> => {
 
     res.json({
       processed: completedIds.length,
-      invalidTokensRemoved: invalidTokens.length,
+      invalidTokensRemoved,
       expiredReceiptsRemoved: expired.length,
       expiredIdempotencyKeysRemoved: expiredIdempotencyKeys.length,
       waiting,
