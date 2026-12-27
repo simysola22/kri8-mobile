@@ -8,7 +8,7 @@ const RECEIPT_DELAY_MS = 15 * 60 * 1000;
 const RECEIPT_BATCH_SIZE = 1000;
 
 export function extractInternalSecret(authorization: string | undefined, cronSecret: string | undefined): string | undefined {
-  const bearer = authorization?.replace(/^Bearer\\s+/i, "");
+  const bearer = authorization?.replace(/^Bearer\s+/i, "");
   return bearer ?? cronSecret;
 }
 
@@ -28,8 +28,10 @@ router.post("/push-receipts/process", async (req, res): Promise<void> => {
     return;
   }
 
-  const bearer = req.header("authorization")?.replace(/^Bearer\s+/i, "");
-  const suppliedSecret = bearer ?? req.header("x-cron-secret");
+  const suppliedSecret = extractInternalSecret(
+    req.header("authorization"),
+    req.header("x-cron-secret"),
+  );
   if (!secretMatches(suppliedSecret, expectedSecret)) {
     res.status(401).json({ error: "Unauthorized" });
     return;
