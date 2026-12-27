@@ -17,8 +17,6 @@ jobs:
   quality:
     name: Typecheck and API regression tests
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     defaults:
       run:
         working-directory: kri8-main
@@ -39,12 +37,8 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: kri8-main/pnpm-lock.yaml
-      - name: Refresh dependency lockfile
-        run: pnpm install --no-frozen-lockfile --force
-      - name: Verify frozen dependency lockfile
+      - name: Install frozen dependencies
         run: pnpm install --frozen-lockfile
-      - name: Inspect image-size parser compatibility
-        run: sed -n '1,50p' node_modules/.pnpm/image-size@2.4.0/node_modules/image-size/dist/cjs/types/view.js
       - name: Typecheck workspace
         run: pnpm run typecheck
       - name: Typecheck API server
@@ -60,16 +54,6 @@ jobs:
         run: pnpm --filter @workspace/kri8 build
       - name: Export mobile Android bundle
         run: EXPO_DEBUG=1 pnpm --filter @workspace/kri8-mobile exec expo export --platform android --output-dir /tmp/kri8-mobile-export
-      - name: Commit regenerated lockfile
-        if: always()
-        run: |
-          if ! git diff --quiet -- pnpm-lock.yaml; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add pnpm-lock.yaml
-            git commit -m "chore: sync patched image-size lockfile"
-            git push origin HEAD:codex/reliability-repairs
-          fi
 
 
   security:
