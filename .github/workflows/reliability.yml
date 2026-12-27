@@ -1,17 +1,18 @@
 name: Reliability checks
 
-concurrency:
-  group: reliability-${{ github.event_name }}-${{ github.event.pull_request.head.ref || github.ref_name }}
-  cancel-in-progress: true
+on:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-on:
-  workflow_dispatch:
+concurrency:
+  group: reliability-manual
+  cancel-in-progress: false
 
 jobs:
   quality:
+    name: Typecheck and API regression tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -24,8 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          ref: codex/reliability-repairs
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -34,21 +34,41 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: kri8-main/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-
-      - name: Scan repository history for secrets
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-
-      - name: Audit production dependencies
-        run: pnpm audit --prod --audit-level high
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
       - name: Typecheck workspace
         run: pnpm run typecheck
       - name: Typecheck API server
         run: pnpm --filter @workspace/api-server typecheck
       - name: Typecheck mobile app
         run: pnpm --filter @workspace/kri8-mobile typecheck
-      - name: Run API tests
+      - name: Run API regression tests
         run: pnpm run test:api
+
+  security:
+    name: Secret scan and dependency audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kri8-main
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: codex/reliability-repairs
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: kri8-main/pnpm-lock.yaml
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Scan repository history for secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level high
