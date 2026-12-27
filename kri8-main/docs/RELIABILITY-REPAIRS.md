@@ -10,7 +10,7 @@ The API and mobile code now expect these schema changes:
 - `ideas.parent_idea_id` now has a self-referential foreign key with `ON DELETE CASCADE`, plus a `(user_id, parent_idea_id)` index. This prevents orphaned branches when a parent is deleted.
 - Usernames now have a case-insensitive unique index so concurrent or differently-cased registrations cannot claim the same handle.
 - `push_tokens` table (user, Expo token, platform, timestamps).
-- `push_receipts` table (Expo receipt ID, associated device token, creation timestamp) for delivery reconciliation.
+- `push_receipts` table (Expo receipt ID, original recipient user, associated device token, creation timestamp) for delivery reconciliation. Receipt cleanup deletes a device token only if it is still registered to the same account that received the notification.
 - `idempotency_keys` table (user, operation scope, request key, response snapshot and timestamp) to make queued idea and branch creation safe to replay.
 - `user_blocks` table (blocker, blocked user, timestamp); blocking ends the friendship and prevents friend requests and messages. The authenticated `POST /api/users/me/push-token` endpoint stores device tokens; new messages trigger best-effort Expo push delivery.
 
