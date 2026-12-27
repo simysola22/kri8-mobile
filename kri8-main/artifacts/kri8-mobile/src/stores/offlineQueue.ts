@@ -101,6 +101,14 @@ export function getQueue(ownerId?: string): QueuedMutation[] {
     .sort((a, b) => a.timestamp - b.timestamp);
 }
 
+/** Return the next scheduled retry time for this account, if any. */
+export function getNextRetryAt(ownerId?: string): number | undefined {
+  const times = readQueue(ownerId)
+    .filter((mutation) => mutation.retryCount < mutation.maxRetries && mutation.nextRetryAt !== undefined)
+    .map((mutation) => mutation.nextRetryAt as number);
+  return times.length ? Math.min(...times) : undefined;
+}
+
 /** Return mutations that need user attention after exhausting retries. */
 export function getPausedQueue(ownerId?: string): QueuedMutation[] {
   return readQueue(ownerId)
