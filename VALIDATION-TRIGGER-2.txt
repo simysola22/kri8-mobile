@@ -1,0 +1,1 @@
+Second isolated validation pass. This file exists only to trigger CI on codex/ci-validation; application code is checked out from codex/reliability-repairs.
