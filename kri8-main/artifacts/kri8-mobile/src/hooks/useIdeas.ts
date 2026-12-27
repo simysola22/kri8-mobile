@@ -29,10 +29,15 @@ function shouldQueueError(error: unknown): boolean {
 
 async function apiFetch<T>(
   path: string,
-  getToken: () => Promise<string | null>,
+  getToken: () => Promise<string | null | undefined>,
   options?: RequestInit,
 ): Promise<T> {
   const token = await getToken();
+  if (!token) {
+    const error = new Error(`Authentication required: ${path}`);
+    Object.assign(error, { status: 401 });
+    throw error;
+  }
   const res = await fetch(`${BASE}/api${path}`, {
     ...options,
     headers: {
