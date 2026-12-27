@@ -72,6 +72,9 @@ catalogs:
 
 overrides:
   image-size: 2.0.3
+  metro@0.83.3>image-size: 2.0.3
+  metro@0.83.7>image-size: 2.0.3
+  pptxgenjs@4.0.1>image-size: 2.0.3
   brace-expansion@>=4.0.0 <6.0.0: 5.1.6
   js-yaml@>=4.0.0 <5.0.0: 4.3.2
   ws@>=8.0.0 <9.0.0: 8.23.4
@@ -5082,9 +5085,9 @@ packages:
     resolution: {integrity: sha512-hsBTNUqQTDwkWtcdYI2i06Y/nUBEsNEDJKjWdigLvegy8kDuJAS8uRlpkkcQpyEXL0Z/pjDy5HBmMjRCJ2gq+g==}
     engines: {node: '>= 4'}
 
-  image-size@2.4.0:
-    resolution: {integrity: sha512-eGePLgMFrKqI7uDdbn961p+yrb1UbpU2pB/918H+FEhUc9Vtsh59x7hfBN+oa0rpxeTo3tiNOmR5O47AWbWwTw==}
-    engines: {node: '>=22'}
+  image-size@2.0.3:
+    resolution: {integrity: sha512-9BJAtVCBth+76NwqnEfWr3PiRnYhbquk6K/USuQ1GQajz5NgLzO7tNsnoNjHfO7LuftgkBf+CCH6j28hjMbIYQ==}
+    engines: {node: '>=18'}
     hasBin: true
 
   immediate@3.0.6:
@@ -12092,7 +12095,7 @@ snapshots:
 
   ignore@5.3.2: {}
 
-  image-size@2.4.0: {}
+  image-size@2.0.3: {}
 
   immediate@3.0.6: {}
 
@@ -12682,7 +12685,7 @@ snapshots:
       flow-enums-runtime: 0.0.6
       graceful-fs: 4.2.11
       hermes-parser: 0.32.0
-      image-size: 2.4.0
+      image-size: 2.0.3
       invariant: 2.2.4
       jest-worker: 29.7.0
       jsc-safe-url: 0.2.4
@@ -12728,7 +12731,7 @@ snapshots:
       flow-enums-runtime: 0.0.6
       graceful-fs: 4.2.11
       hermes-parser: 0.35.0
-      image-size: 2.4.0
+      image-size: 2.0.3
       invariant: 2.2.4
       jest-worker: 29.7.0
       jsc-safe-url: 0.2.4
@@ -13206,7 +13209,7 @@ snapshots:
     dependencies:
       '@types/node': 22.20.1
       https: 1.0.0
-      image-size: 2.4.0
+      image-size: 2.0.3
       jszip: 3.10.1
 
   preact@10.24.2: {}
