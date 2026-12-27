@@ -393,7 +393,7 @@ test("branch creation replays the stored response for a matching idempotency key
   const requestHash = createHash("sha256").update(JSON.stringify(body)).digest("hex");
   let insertCalled = false;
   const storedResponse = { id: 456, title: body.title, parentIdeaId: 123 };
-  const database = fakeSelectDatabase([[{ id: 123, userId: 42 }], [{
+  const database = fakeSelectDatabase([[{
     userId: 42,
     scope: "POST:/ideas/123/branches",
     key: "offline-branch-123",
