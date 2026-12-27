@@ -36,11 +36,15 @@ async function getBranchesFlat(
 ): Promise<ReturnType<typeof serializeIdea>[]> {
   const result = await database.execute(sql`
     WITH RECURSIVE branch_tree AS (
-      SELECT * FROM ideas WHERE parent_idea_id = ${ideaId} AND user_id = ${userId}
+      SELECT i.*, ARRAY[i.id] AS traversal_path
+      FROM ideas i
+      WHERE i.parent_idea_id = ${ideaId} AND i.user_id = ${userId}
       UNION ALL
-      SELECT i.* FROM ideas i
+      SELECT i.*, bt.traversal_path || i.id
+      FROM ideas i
       INNER JOIN branch_tree bt ON i.parent_idea_id = bt.id
       WHERE i.user_id = ${userId}
+        AND NOT i.id = ANY(bt.traversal_path)
     )
     SELECT * FROM branch_tree ORDER BY created_at ASC
   `);
