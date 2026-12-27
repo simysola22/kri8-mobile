@@ -44,6 +44,12 @@ export default function MessagesScreen() {
   } = useMessages(recipientId);
   const sendMessage = useSendMessage();
 
+  useEffect(() => {
+    // A routed conversation can be reused for a different recipient; never
+    // carry an unsent message draft across that boundary.
+    setContent('');
+  }, [recipientId]);
+
   // Scroll only when the newest message changes. Prepending older history
   // must not yank the reader back to the bottom.
   const latestMessageId = messages?.[messages.length - 1]?.id;
