@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@clerk/expo';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Conversation, FriendsList, FriendRequest, Message, UserPublic } from '@/types';
 
 const BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
@@ -185,6 +185,20 @@ export function useMessages(userId: number) {
   const [hasLoadedOlderPage, setHasLoadedOlderPage] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [loadOlderError, setLoadOlderError] = useState<string | null>(null);
+  // A page request can outlive a sign-out/account switch. Give each identity
+  // generation its own epoch so an old response cannot repopulate the new
+  // account's local message state.
+  const requestIdentityRef = useRef({ accountId, userId, generation: 0 });
+  if (
+    requestIdentityRef.current.accountId !== accountId ||
+    requestIdentityRef.current.userId !== userId
+  ) {
+    requestIdentityRef.current = {
+      accountId,
+      userId,
+      generation: requestIdentityRef.current.generation + 1,
+    };
+  }
 
   const query = useQuery({
     queryKey: ['social', accountId, 'messages', userId],
@@ -200,6 +214,7 @@ export function useMessages(userId: number) {
     setOlderMessages([]);
     setHasOlderMessages(false);
     setHasLoadedOlderPage(false);
+    setIsLoadingOlder(false);
     setLoadOlderError(null);
   }, [userId, accountId]);
 
@@ -219,11 +234,13 @@ export function useMessages(userId: number) {
 
     setIsLoadingOlder(true);
     setLoadOlderError(null);
+    const requestGeneration = requestIdentityRef.current.generation;
     try {
       const page = await apiFetch<Message[]>(
         `/social/messages/${userId}?limit=50&before=${beforeId}`,
         getToken,
       );
+      if (requestIdentityRef.current.generation !== requestGeneration) return;
       setOlderMessages((current) => {
         const byId = new Map<number, Message>();
         for (const message of [...page, ...current]) byId.set(message.id, message);
@@ -232,9 +249,12 @@ export function useMessages(userId: number) {
       setHasLoadedOlderPage(true);
       setHasOlderMessages(page.length === 50);
     } catch (error) {
+      if (requestIdentityRef.current.generation !== requestGeneration) return;
       setLoadOlderError(error instanceof Error ? error.message : 'Could not load older messages.');
     } finally {
-      setIsLoadingOlder(false);
+      if (requestIdentityRef.current.generation === requestGeneration) {
+        setIsLoadingOlder(false);
+      }
     }
   }, [getToken, hasOlderMessages, isLoadingOlder, olderMessages, query.data, userId]);
 
