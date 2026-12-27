@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@clerk/expo';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Conversation, FriendsList, FriendRequest, Message, UserPublic } from '@/types';
 
 const BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
@@ -210,7 +210,9 @@ export function useMessages(userId: number) {
     refetchIntervalInBackground: false,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Clear account-scoped history before paint so a newly signed-in account
+    // never briefly sees the previous account's locally paginated messages.
     setOlderMessages([]);
     setHasOlderMessages(false);
     setHasLoadedOlderPage(false);
