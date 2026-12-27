@@ -182,6 +182,7 @@ export function useMessages(userId: number) {
   const { getToken, userId: accountId } = useAuth();
   const [olderMessages, setOlderMessages] = useState<Message[]>([]);
   const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [hasLoadedOlderPage, setHasLoadedOlderPage] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [loadOlderError, setLoadOlderError] = useState<string | null>(null);
 
@@ -198,14 +199,15 @@ export function useMessages(userId: number) {
   useEffect(() => {
     setOlderMessages([]);
     setHasOlderMessages(false);
+    setHasLoadedOlderPage(false);
     setLoadOlderError(null);
   }, [userId, accountId]);
 
   useEffect(() => {
-    if (query.data && olderMessages.length === 0) {
+    if (query.data && !hasLoadedOlderPage) {
       setHasOlderMessages(query.data.length === 50);
     }
-  }, [query.data, olderMessages.length]);
+  }, [query.data, hasLoadedOlderPage]);
 
   const loadOlder = useCallback(async () => {
     if (isLoadingOlder || !hasOlderMessages) return;
@@ -227,6 +229,7 @@ export function useMessages(userId: number) {
         for (const message of [...page, ...current]) byId.set(message.id, message);
         return [...byId.values()].sort((a, b) => a.id - b.id);
       });
+      setHasLoadedOlderPage(true);
       setHasOlderMessages(page.length === 50);
     } catch (error) {
       setLoadOlderError(error instanceof Error ? error.message : 'Could not load older messages.');
