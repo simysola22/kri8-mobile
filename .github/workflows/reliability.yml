@@ -7,7 +7,7 @@ on:
       - codex/reliability-repairs
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: reliability-manual
@@ -17,6 +17,8 @@ jobs:
   quality:
     name: Typecheck and API regression tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: kri8-main
@@ -26,13 +28,13 @@ jobs:
       CLERK_SECRET_KEY: test-secret-placeholder
       CLERK_PUBLISHABLE_KEY: test-publishable-placeholder
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: codex/reliability-repairs
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -71,18 +73,20 @@ jobs:
   security:
     name: Secret scan and dependency audit
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: kri8-main
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: codex/reliability-repairs
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -90,9 +94,18 @@ jobs:
       - name: Refresh dependency lockfile
         run: pnpm install --no-frozen-lockfile --force
       - name: Scan repository history for secrets
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Scan all reachable Git history
+        run: |
+          GITLEAKS_BIN="$(find /tmp -type f -name gitleaks -perm -111 | head -n 1)"
+          if [ -z "$GITLEAKS_BIN" ]; then
+            echo "Gitleaks binary was not found after the action step."
+            exit 1
+          fi
+          "$GITLEAKS_BIN" detect --source . --redact --exit-code=2 --log-opts=--all
       - name: Enforce high-severity dependency audit gate
         run: pnpm audit --prod --audit-level high
       - name: Report lower-severity production advisories
