@@ -7,7 +7,7 @@ on:
       - codex/reliability-repairs
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: reliability-manual
@@ -17,6 +17,8 @@ jobs:
   quality:
     name: Typecheck and API regression tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: kri8-main
@@ -52,19 +54,6 @@ jobs:
         run: pnpm --filter @workspace/api-server build
       - name: Build web production bundle
         run: pnpm --filter @workspace/kri8 build
-      - name: Diagnose Metro image input
-        run: |
-          sed -n '145,180p' node_modules/.pnpm/metro@0.83.3/node_modules/metro/src/Assets.js
-          ASSET="$(find node_modules/.pnpm -path '*/expo-router/assets/forward.png' | head -n 1)"
-          node - "$ASSET" <<'NODE'
-          const fs = require('node:fs');
-          const p = process.argv[2];
-          const input = fs.readFileSync(p);
-          const imageSize = require('./node_modules/.pnpm/image-size@2.0.3/node_modules/image-size').imageSize;
-          console.log('Asset input type:', input.constructor.name, 'isView:', ArrayBuffer.isView(input), 'length:', input.length);
-          try { console.log('Direct image-size result:', imageSize(input)); }
-          catch (error) { console.error('Direct image-size error:', error.stack || error); }
-          NODE
       - name: Export mobile Android bundle
         run: EXPO_DEBUG=1 pnpm --filter @workspace/kri8-mobile exec expo export --platform android --output-dir /tmp/kri8-mobile-export
       - name: Verify frozen dependency lockfile
