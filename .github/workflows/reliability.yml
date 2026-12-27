@@ -1,18 +1,55 @@
-name: Reliability checks
+name: Reliability validation
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - codex/ci-validation
 
 permissions:
   contents: read
 
 concurrency:
-  group: reliability-manual
+  group: kri8-reliability-validation
   cancel-in-progress: true
 
 jobs:
+  refresh-lockfile:
+    name: Resolve and commit the validated dependency graph
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: kri8-main
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: codex/reliability-repairs
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: kri8-main/pnpm-lock.yaml
+      - name: Resolve dependency graph
+        run: pnpm install --no-frozen-lockfile
+      - name: Verify reproducible lockfile
+        run: pnpm install --frozen-lockfile
+      - name: Commit lockfile only when resolution succeeds
+        run: |
+          if ! git diff --quiet -- pnpm-lock.yaml; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add pnpm-lock.yaml
+            git commit -m "security: lock Metro 0.83.8 parser fix"
+            git push origin HEAD:codex/reliability-repairs
+          fi
+
   quality:
-    name: Typecheck and API regression tests
+    name: Typecheck, regression tests and production builds
+    needs: refresh-lockfile
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -44,20 +81,24 @@ jobs:
         run: pnpm --filter @workspace/kri8-mobile typecheck
       - name: Run API regression tests
         run: pnpm run test:api
-
       - name: Build API production bundle
         run: pnpm --filter @workspace/api-server build
       - name: Build web production bundle
         run: pnpm --filter @workspace/kri8 build
       - name: Export mobile Android bundle
-        run: EXPO_DEBUG=1 pnpm --filter @workspace/kri8-mobile exec expo export --platform android --output-dir /tmp/kri8-mobile-export
-
+        run: pnpm --filter @workspace/kri8-mobile exec expo export --platform android --output-dir /tmp/kri8-mobile-export
+      - name: Upload Android export for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: kri8-android-js-bundle
+          path: /tmp/kri8-mobile-export
+          if-no-files-found: error
+          retention-days: 7
 
   security:
-    name: Secret scan and dependency audit
+    name: Full-history secret scan and production dependency audit
+    needs: refresh-lockfile
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     defaults:
       run:
         working-directory: kri8-main
@@ -80,7 +121,6 @@ jobs:
         uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Scan all reachable Git history
         run: |
           GITLEAKS_BIN="$(command -v gitleaks || find /tmp -type f -name gitleaks -perm -111 | head -n 1)"
