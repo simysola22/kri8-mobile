@@ -82,6 +82,7 @@ onlyBuiltDependencies:
   - unrs-resolver
 
 overrides:
+  'cross-spawn@>=7.0.0 <7.1.0': '7.1.1'
   # Metro 0.83.x requires the image-size 1.x synchronous file-path API.
   image-size: 'npm:image-size-next@1.2.2'
   brace-expansion@>=4.0.0 <6.0.0: '5.1.6'
@@ -129,8 +130,6 @@ overrides:
   brace-expansion@>=2.0.0 <2.1.7: '>=2.1.7'
   browserslist@<=4.28.6: '>=4.28.7'
   compression@<1.8.2: '>=1.8.2'
-  cross-spawn@>=7.0.0 <7.1.0: '>=7.1.0'
-  cross-spawn@>=7.0.0 <7.1.1: '>=7.1.1'
   cross-spawn@>=7.0.4 <7.1.0: '>=7.1.0'
   css-what@>=2.0.0 <8.1.0: '>=8.1.0'
   css-what@>=3.0.0 <8.1.0: '>=8.1.0'
