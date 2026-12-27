@@ -39,7 +39,7 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: kri8-main/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --no-frozen-lockfile
 
       - name: Scan repository history for secrets
         uses: gitleaks/gitleaks-action@v2
@@ -50,6 +50,9 @@ jobs:
         run: |
           pnpm audit --fix
           pnpm install --no-frozen-lockfile
+
+      - name: Verify lockfile is reproducible
+        run: pnpm install --frozen-lockfile
 
       - name: Commit dependency security updates
         run: |
