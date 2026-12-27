@@ -31,15 +31,27 @@ export default function MessagesScreen() {
   const { data: currentUser } = useCurrentUser();
 
   const [content, setContent] = useState('');
-  const { data: messages, isLoading, isError, error, refetch } = useMessages(recipientId);
+  const {
+    data: messages,
+    isLoading,
+    isError,
+    error,
+    refetch,
+    loadOlder,
+    hasOlderMessages,
+    isLoadingOlder,
+    loadOlderError,
+  } = useMessages(recipientId);
   const sendMessage = useSendMessage();
 
-  // Scroll to bottom when new messages arrive
+  // Scroll only when the newest message changes. Prepending older history
+  // must not yank the reader back to the bottom.
+  const latestMessageId = messages?.[messages.length - 1]?.id;
   useEffect(() => {
-    if (messages && messages.length > 0) {
+    if (latestMessageId !== undefined) {
       setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
     }
-  }, [messages?.length]);
+  }, [latestMessageId]);
 
   const handleSend = async () => {
     if (!content.trim()) return;
@@ -89,6 +101,26 @@ export default function MessagesScreen() {
               isOwn={item.senderId === currentUser?.id}
             />
           )}
+          ListHeaderComponent={hasOlderMessages || loadOlderError ? (
+            <View style={styles.olderMessagesHeader}>
+              {hasOlderMessages ? (
+                <TouchableOpacity
+                  onPress={() => void loadOlder()}
+                  disabled={isLoadingOlder}
+                  style={styles.loadOlderButton}
+                >
+                  <Text style={[styles.retryText, { color: theme.accent }]}>
+                    {isLoadingOlder ? 'Loading older messages…' : 'Load older messages'}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+              {loadOlderError ? (
+                <Text style={[styles.olderMessagesError, { color: theme.textMuted }]}>
+                  {loadOlderError}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={
             isLoading ? (
@@ -218,6 +250,9 @@ const styles = StyleSheet.create({
   back: { fontSize: 28, width: 40 },
   navTitle: { fontSize: 17, fontWeight: '700' },
   messageList: { paddingHorizontal: 16, paddingTop: 12, gap: 8 },
+  olderMessagesHeader: { alignItems: 'center', paddingBottom: 12, gap: 4 },
+  loadOlderButton: { paddingHorizontal: 14, paddingVertical: 8 },
+  olderMessagesError: { fontSize: 12, textAlign: 'center' },
   bubbleRow: { flexDirection: 'row' },
   bubbleRowOwn: { justifyContent: 'flex-end' },
   bubble: {
