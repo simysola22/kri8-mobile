@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { PgDialect, type SQL } from "drizzle-orm/pg-core";
 import { createIdeasRouter } from "../src/routes/ideas.js";
 import { createSocialRouter } from "../src/routes/social.js";
-import internalRouter from "../src/routes/internal.js";
+import internalRouter, { extractInternalSecret } from "../src/routes/internal.js";
 import type { db } from "@workspace/db";
 
 const testClerkId = "test-clerk-user";
@@ -318,6 +318,13 @@ test("only a pending friend request addressed to the caller can be answered", as
     await server.close();
   }
 });
+test("internal scheduler accepts Bearer and fallback secret headers", () => {
+  assert.equal(extractInternalSecret("Bearer test-only-secret", undefined), "test-only-secret");
+  assert.equal(extractInternalSecret("bearer test-only-secret", undefined), "test-only-secret");
+  assert.equal(extractInternalSecret(undefined, "test-only-secret"), "test-only-secret");
+  assert.equal(extractInternalSecret(undefined, undefined), undefined);
+});
+
 test("push receipt processing rejects requests without the internal secret", async () => {
   const previousSecret = process.env.PUSH_RECEIPT_SECRET;
   process.env.PUSH_RECEIPT_SECRET = "test-only-secret";
