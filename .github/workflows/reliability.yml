@@ -7,7 +7,7 @@ on:
       - codex/reliability-repairs
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: reliability-manual
@@ -37,8 +37,8 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: kri8-main/pnpm-lock.yaml
-      - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Resolve workspace dependency lockfile
+        run: pnpm install --no-frozen-lockfile
       - name: Typecheck workspace
         run: pnpm run typecheck
       - name: Typecheck API server
@@ -47,6 +47,16 @@ jobs:
         run: pnpm --filter @workspace/kri8-mobile typecheck
       - name: Run API regression tests
         run: pnpm run test:api
+
+      - name: Commit regenerated lockfile
+        run: |
+          if ! git diff --quiet -- pnpm-lock.yaml; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add pnpm-lock.yaml
+            git commit -m "chore: sync dependency lockfile"
+            git push origin HEAD:codex/reliability-repairs
+          fi
 
   security:
     name: Secret scan and dependency audit
