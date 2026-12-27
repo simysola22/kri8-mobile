@@ -2,9 +2,6 @@ name: Reliability checks
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - codex/reliability-repairs
 
 permissions:
   contents: read
@@ -17,8 +14,6 @@ jobs:
   quality:
     name: Typecheck and API regression tests
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     defaults:
       run:
         working-directory: kri8-main
@@ -39,8 +34,8 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: kri8-main/pnpm-lock.yaml
-      - name: Resolve patched dependency graph
-        run: pnpm install --no-frozen-lockfile
+      - name: Install frozen dependencies
+        run: pnpm install --frozen-lockfile
       - name: Typecheck workspace
         run: pnpm run typecheck
       - name: Typecheck API server
@@ -56,18 +51,6 @@ jobs:
         run: pnpm --filter @workspace/kri8 build
       - name: Export mobile Android bundle
         run: EXPO_DEBUG=1 pnpm --filter @workspace/kri8-mobile exec expo export --platform android --output-dir /tmp/kri8-mobile-export
-      - name: Verify frozen dependency lockfile
-        run: pnpm install --frozen-lockfile
-      - name: Commit regenerated lockfile
-        if: always()
-        run: |
-          if ! git diff --quiet -- pnpm-lock.yaml; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add pnpm-lock.yaml
-            git commit -m "chore: use patched image-size compatibility fork"
-            git push origin HEAD:codex/reliability-repairs
-          fi
 
 
   security:
@@ -91,8 +74,8 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: kri8-main/pnpm-lock.yaml
-      - name: Refresh dependency lockfile
-        run: pnpm install --no-frozen-lockfile --force
+      - name: Install frozen dependencies
+        run: pnpm install --frozen-lockfile
       - name: Scan repository history for secrets
         uses: gitleaks/gitleaks-action@v3
         env:
