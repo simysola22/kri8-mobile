@@ -1,8 +1,5 @@
 name: Reliability checks
 
-permissions:
-  contents: read
-
 concurrency:
   group: reliability-${{ github.ref }}
   cancel-in-progress: true
