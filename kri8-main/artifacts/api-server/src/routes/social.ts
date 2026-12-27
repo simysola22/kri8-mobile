@@ -521,13 +521,13 @@ async function sendExpoPush(userId: number, senderId: number, senderName: string
         data?: Array<{ id?: string; status?: string; details?: { error?: string } }>;
       };
       const invalidTokens: string[] = [];
-      const pendingReceipts: Array<{ receiptId: string; token: string }> = [];
+      const pendingReceipts: Array<{ userId: number; receiptId: string; token: string }> = [];
       batch.forEach((item, index) => {
         const ticket = payload.data?.[index];
         if (ticket?.status === "error" && ticket.details?.error === "DeviceNotRegistered") {
           invalidTokens.push(item.to);
         } else if (ticket?.status === "ok" && ticket.id) {
-          pendingReceipts.push({ receiptId: ticket.id, token: item.to });
+          pendingReceipts.push({ userId, receiptId: ticket.id, token: item.to });
         } else if (ticket?.status === "error") {
           console.warn("[Push] Expo rejected a notification:", ticket.details?.error ?? "unknown error");
         }
