@@ -38,12 +38,15 @@ async function getBranchesFlat(
     WITH RECURSIVE branch_tree AS (
       SELECT i.*, ARRAY[i.id] AS traversal_path
       FROM ideas i
-      WHERE i.parent_idea_id = ${ideaId} AND i.user_id = ${userId}
+      WHERE i.parent_idea_id = ${ideaId}
+        AND i.user_id = ${userId}
+        AND i.id <> ${ideaId}
       UNION ALL
       SELECT i.*, bt.traversal_path || i.id
       FROM ideas i
       INNER JOIN branch_tree bt ON i.parent_idea_id = bt.id
       WHERE i.user_id = ${userId}
+        AND i.id <> ${ideaId}
         AND NOT i.id = ANY(bt.traversal_path)
     )
     SELECT * FROM branch_tree ORDER BY created_at ASC
