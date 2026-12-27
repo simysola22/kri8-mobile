@@ -82,16 +82,44 @@ jobs:
       - name: Run API regression tests
         run: pnpm run test:api
       - name: Build API production bundle
+        env:
+          NODE_ENV: production
         run: pnpm --filter @workspace/api-server build
       - name: Build web production bundle
+        env:
+          NODE_ENV: production
         run: pnpm --filter @workspace/kri8 build
       - name: Export mobile Android bundle
+        env:
+          NODE_ENV: production
         run: pnpm --filter @workspace/kri8-mobile exec expo export --platform android --output-dir /tmp/kri8-mobile-export
+      - name: Export mobile iOS bundle
+        env:
+          NODE_ENV: production
+        run: pnpm --filter @workspace/kri8-mobile exec expo export --platform ios --output-dir /tmp/kri8-ios-export
+      - name: Export mobile web bundle
+        env:
+          NODE_ENV: production
+        run: pnpm --filter @workspace/kri8-mobile exec expo export --platform web --output-dir /tmp/kri8-expo-web-export
       - name: Upload Android export for inspection
         uses: actions/upload-artifact@v4
         with:
           name: kri8-android-js-bundle
           path: /tmp/kri8-mobile-export
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload iOS export for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: kri8-ios-js-bundle
+          path: /tmp/kri8-ios-export
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload Expo web export for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: kri8-expo-web-js-bundle
+          path: /tmp/kri8-expo-web-export
           if-no-files-found: error
           retention-days: 7
 
