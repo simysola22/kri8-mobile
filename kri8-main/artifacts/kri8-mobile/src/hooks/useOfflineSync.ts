@@ -20,6 +20,7 @@ import {
   incrementRetry,
   pauseMutation,
   getQueueSize,
+  getNextRetryAt,
 } from '@/stores/offlineQueue';
 import { analytics } from '@/services/analytics/AnalyticsService';
 import { queryClient } from '@/api/queryClient';
@@ -30,6 +31,7 @@ const BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender
 type SyncStateListener = (isSyncing: boolean) => void;
 const syncStateListeners = new Set<SyncStateListener>();
 const activeSyncUsers = new Set<string>();
+const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 export function subscribeSyncState(listener: SyncStateListener): () => void {
   syncStateListeners.add(listener);
@@ -53,6 +55,7 @@ export async function runSync(
 
   activeSyncUsers.add(ownerId);
   broadcastSyncState(true);
+  let fallbackRetryDelayMs: number | undefined;
   try {
     const token = await getToken();
     if (!token || (getCurrentUserId && getCurrentUserId() !== ownerId)) return;
@@ -76,6 +79,10 @@ export async function runSync(
         // Network failures do not consume the retry budget for every queued
         // item. Stop and wait for the connectivity listener to run again.
         if (status === undefined) {
+          // A timeout or connection drop may not emit a fresh NetInfo event
+          // when the device remains nominally online. Retry without burning
+          // the mutation's server-error retry budget.
+          fallbackRetryDelayMs = 5_000;
           failCount++;
           break;
         }
@@ -104,6 +111,7 @@ export async function runSync(
 
         // Back off the whole queue after throttling or transient server errors.
         if (status === 408 || status === 425 || status === 429 || status >= 500) {
+          fallbackRetryDelayMs = 60_000;
           break;
         }
       }
@@ -118,13 +126,33 @@ export async function runSync(
   } finally {
     activeSyncUsers.delete(ownerId);
     broadcastSyncState(false);
+
+    // Actually schedule exponential retries while the authenticated account
+    // remains active; a network-change event is not guaranteed after a 5xx.
+    const nextRetryAt = getNextRetryAt(ownerId);
+    const retryAt = nextRetryAt ?? (fallbackRetryDelayMs ? Date.now() + fallbackRetryDelayMs : undefined);
+    if (retryAt !== undefined && getCurrentUserId) {
+      const existingTimer = retryTimers.get(ownerId);
+      if (existingTimer) clearTimeout(existingTimer);
+      const timer = setTimeout(() => {
+        retryTimers.delete(ownerId);
+        if (getCurrentUserId() === ownerId) {
+          void runSync(getToken, ownerId, getCurrentUserId);
+        }
+      }, Math.max(0, retryAt - Date.now()));
+      retryTimers.set(ownerId, timer);
+    }
   }
 }
 async function replayMutation(
   mutation: QueuedMutation,
   token: string,
 ): Promise<void> {
-  const res = await fetch(`${BASE}/api${mutation.path}`, {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/api${mutation.path}`, {
     method: mutation.method,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -132,7 +160,11 @@ async function replayMutation(
       ...(mutation.idempotencyKey ? { 'Idempotency-Key': mutation.idempotencyKey } : {}),
     },
     body: mutation.body ? JSON.stringify(mutation.body) : undefined,
-  });
+    signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
   // DELETE is idempotent for queue replay: a previous attempt may have
   // completed server-side even if the client never received its response.
   if (!res.ok && !(mutation.method === 'DELETE' && res.status === 404)) {
