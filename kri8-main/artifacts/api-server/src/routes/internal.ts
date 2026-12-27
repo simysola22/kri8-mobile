@@ -23,7 +23,7 @@ router.post("/push-receipts/process", async (req, res): Promise<void> => {
     return;
   }
 
-  const bearer = req.header("authorization")?.replace(/^Bearer\\s+/i, "");
+  const bearer = req.header("authorization")?.replace(/^Bearer\s+/i, "");
   const suppliedSecret = bearer ?? req.header("x-cron-secret");
   if (!secretMatches(suppliedSecret, expectedSecret)) {
     res.status(401).json({ error: "Unauthorized" });
