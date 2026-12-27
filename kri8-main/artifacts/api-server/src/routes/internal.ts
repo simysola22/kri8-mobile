@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { timingSafeEqual } from "node:crypto";
 import { db, pushReceiptsTable, pushTokensTable, idempotencyKeysTable } from "@workspace/db";
-import { asc, inArray, lt } from "drizzle-orm";
+import { and, asc, eq, lt } from "drizzle-orm";
 
 const router = Router();
 const RECEIPT_DELAY_MS = 15 * 60 * 1000;
@@ -44,6 +44,7 @@ router.post("/push-receipts/process", async (req, res): Promise<void> => {
     const pending = await db.select({
       receiptId: pushReceiptsTable.receiptId,
       token: pushReceiptsTable.token,
+      userId: pushReceiptsTable.userId,
     }).from(pushReceiptsTable)
       .where(lt(pushReceiptsTable.createdAt, cutoff))
       .orderBy(asc(pushReceiptsTable.createdAt))
@@ -85,7 +86,7 @@ router.post("/push-receipts/process", async (req, res): Promise<void> => {
     }
 
     const completedIds: string[] = [];
-    const invalidTokens: string[] = [];
+    const invalidTokens: Array<{ token: string; userId: number }> = [];
     let waiting = 0;
     for (const row of pending) {
       const receipt = receiptsById.get(row.receiptId);
@@ -97,14 +98,21 @@ router.post("/push-receipts/process", async (req, res): Promise<void> => {
         completedIds.push(row.receiptId);
       } else if (receipt.status === "error") {
         completedIds.push(row.receiptId);
-        if (receipt.details?.error === "DeviceNotRegistered") invalidTokens.push(row.token);
+        if (receipt.details?.error === "DeviceNotRegistered") invalidTokens.push({ token: row.token, userId: row.userId });
       } else {
         waiting++;
       }
     }
 
     if (invalidTokens.length) {
-      await db.delete(pushTokensTable).where(inArray(pushTokensTable.token, [...new Set(invalidTokens)]));
+      // A device token may have been re-registered under another account
+      // since this receipt was created. Delete only the original owner/token pair.
+      for (const row of invalidTokens) {
+        await db.delete(pushTokensTable).where(and(
+          eq(pushTokensTable.token, row.token),
+          eq(pushTokensTable.userId, row.userId),
+        ));
+      }
     }
     if (completedIds.length) {
       await db.delete(pushReceiptsTable).where(inArray(pushReceiptsTable.receiptId, completedIds));
@@ -112,7 +120,7 @@ router.post("/push-receipts/process", async (req, res): Promise<void> => {
 
     res.json({
       processed: completedIds.length,
-      invalidTokensRemoved: new Set(invalidTokens).size,
+      invalidTokensRemoved: invalidTokens.length,
       expiredReceiptsRemoved: expired.length,
       expiredIdempotencyKeysRemoved: expiredIdempotencyKeys.length,
       waiting,
