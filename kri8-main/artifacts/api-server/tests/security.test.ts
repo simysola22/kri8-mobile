@@ -161,7 +161,7 @@ test("branch reads exclude rows owned by another user, including recursive branc
     assert.ok(branchQuery);
     const query = querySql(branchQuery);
     assert.equal((query.sql.match(/user_id/g) ?? []).length, 2);
-    assert.match(query.sql, /NOT i\\.id = ANY\\(bt\\.traversal_path\\)/);
+    assert.match(query.sql, /NOT i\.id = ANY\(bt\.traversal_path\)/);
     assert.deepEqual(query.params, [77, 42, 77, 42, 77]);
   } finally {
     await server.close();
