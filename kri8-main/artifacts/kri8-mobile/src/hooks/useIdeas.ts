@@ -57,17 +57,17 @@ async function apiFetch<T>(
 
 // ── Query keys ────────────────────────────────────────────────
 export const ideaKeys = {
-  all: (accountId?: string) => ['ideas', accountId] as const,
-  listPrefix: (accountId?: string) => ['ideas', accountId, 'list'] as const,
-  list: (filters?: Record<string, unknown>, accountId?: string) => ['ideas', accountId, 'list', filters] as const,
-  detail: (id: number, accountId?: string) => ['ideas', accountId, 'detail', id] as const,
-  stats: (accountId?: string) => ['ideas', accountId, 'stats'] as const,
-  recentPrefix: (accountId?: string) => ['ideas', accountId, 'recent'] as const,
-  recent: (limit?: number, accountId?: string) => ['ideas', accountId, 'recent', limit] as const,
-  calendar: (month: string, accountId?: string) => ['ideas', accountId, 'calendar', month] as const,
+  all: (accountId?: string | null) => ['ideas', accountId] as const,
+  listPrefix: (accountId?: string | null) => ['ideas', accountId, 'list'] as const,
+  list: (filters?: Record<string, unknown>, accountId?: string | null) => ['ideas', accountId, 'list', filters] as const,
+  detail: (id: number, accountId?: string | null) => ['ideas', accountId, 'detail', id] as const,
+  stats: (accountId?: string | null) => ['ideas', accountId, 'stats'] as const,
+  recentPrefix: (accountId?: string | null) => ['ideas', accountId, 'recent'] as const,
+  recent: (limit?: number, accountId?: string | null) => ['ideas', accountId, 'recent', limit] as const,
+  calendar: (month: string, accountId?: string | null) => ['ideas', accountId, 'calendar', month] as const,
 };
 
-function patchIdeaCaches(qc: ReturnType<typeof useQueryClient>, id: number, update: Partial<Idea>, accountId?: string) {
+function patchIdeaCaches(qc: ReturnType<typeof useQueryClient>, id: number, update: Partial<Idea>, accountId?: string | null) {
   qc.setQueriesData({ queryKey: ideaKeys.listPrefix(accountId) }, (old: any) => {
     if (!old || !Array.isArray(old.pages)) return old;
     return { ...old, pages: old.pages.map((page: any[]) => page.map((idea: any) => idea.id === id ? { ...idea, ...update } : idea)) };
@@ -77,7 +77,7 @@ function patchIdeaCaches(qc: ReturnType<typeof useQueryClient>, id: number, upda
   );
 }
 
-function removeIdeaFromCaches(qc: ReturnType<typeof useQueryClient>, id: number, accountId?: string) {
+function removeIdeaFromCaches(qc: ReturnType<typeof useQueryClient>, id: number, accountId?: string | null) {
   qc.setQueriesData({ queryKey: ideaKeys.listPrefix(accountId) }, (old: any) => {
     if (!old || !Array.isArray(old.pages)) return old;
     return { ...old, pages: old.pages.map((page: any[]) => page.filter((idea: any) => idea.id !== id)) };
