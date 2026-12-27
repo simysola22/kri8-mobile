@@ -322,6 +322,7 @@ test("internal scheduler accepts Bearer and fallback secret headers", () => {
   assert.equal(extractInternalSecret("Bearer test-only-secret", undefined), "test-only-secret");
   assert.equal(extractInternalSecret("bearer test-only-secret", undefined), "test-only-secret");
   assert.equal(extractInternalSecret(undefined, "test-only-secret"), "test-only-secret");
+  assert.equal(extractInternalSecret("Basic ignored", "test-only-secret"), "test-only-secret");
   assert.equal(extractInternalSecret(undefined, undefined), undefined);
 });
 
