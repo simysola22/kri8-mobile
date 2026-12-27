@@ -37,9 +37,7 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: kri8-main/pnpm-lock.yaml
-      - name: Resolve workspace dependency lockfile
-        run: pnpm install --frozen-lockfile
-      - name: Verify frozen lockfile install
+      - name: Install frozen workspace dependencies
         run: pnpm install --frozen-lockfile
       - name: Typecheck workspace
         run: pnpm run typecheck
@@ -78,7 +76,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: kri8-main/pnpm-lock.yaml
       - name: Resolve patched dependency versions
-        run: pnpm install --frozen-lockfile --force
+        run: pnpm install --frozen-lockfile
       - name: Scan repository history for secrets
         uses: gitleaks/gitleaks-action@v2
         env:
