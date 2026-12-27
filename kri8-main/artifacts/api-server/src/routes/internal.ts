@@ -8,7 +8,7 @@ const RECEIPT_DELAY_MS = 15 * 60 * 1000;
 const RECEIPT_BATCH_SIZE = 1000;
 
 export function extractInternalSecret(authorization: string | undefined, cronSecret: string | undefined): string | undefined {
-  const bearer = authorization?.replace(/^Bearer\s+/i, "");
+  const bearer = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
   return bearer ?? cronSecret;
 }
 
