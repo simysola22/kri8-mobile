@@ -100,7 +100,7 @@ jobs:
 
       - name: Scan all reachable Git history
         run: |
-          GITLEAKS_BIN="$(find /tmp -type f -name gitleaks -perm -111 | head -n 1)"
+          GITLEAKS_BIN="$(command -v gitleaks || find /tmp -type f -name gitleaks -perm -111 | head -n 1)"
           if [ -z "$GITLEAKS_BIN" ]; then
             echo "Gitleaks binary was not found after the action step."
             exit 1
