@@ -153,14 +153,14 @@ async function replayMutation(
   let res: Response;
   try {
     res = await fetch(`${BASE}/api${mutation.path}`, {
-    method: mutation.method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      ...(mutation.idempotencyKey ? { 'Idempotency-Key': mutation.idempotencyKey } : {}),
-    },
-    body: mutation.body ? JSON.stringify(mutation.body) : undefined,
-    signal: controller.signal,
+      method: mutation.method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        ...(mutation.idempotencyKey ? { 'Idempotency-Key': mutation.idempotencyKey } : {}),
+      },
+      body: mutation.body ? JSON.stringify(mutation.body) : undefined,
+      signal: controller.signal,
     });
   } finally {
     clearTimeout(timeout);
