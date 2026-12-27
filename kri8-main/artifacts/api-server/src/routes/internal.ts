@@ -5,7 +5,7 @@ import { asc, inArray, lt } from "drizzle-orm";
 
 const router = Router();
 const RECEIPT_DELAY_MS = 15 * 60 * 1000;
-const RECEIPT_BATCH_SIZE = 3000;
+const RECEIPT_BATCH_SIZE = 1000;
 
 function secretMatches(provided: string | undefined, expected: string): boolean {
   if (!provided) return false;
