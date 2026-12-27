@@ -43,6 +43,8 @@ jobs:
         run: pnpm install --no-frozen-lockfile --force
       - name: Verify frozen dependency lockfile
         run: pnpm install --frozen-lockfile
+      - name: Inspect image-size parser compatibility
+        run: sed -n '1,50p' node_modules/.pnpm/image-size@2.4.0/node_modules/image-size/dist/cjs/types/view.js
       - name: Typecheck workspace
         run: pnpm run typecheck
       - name: Typecheck API server
