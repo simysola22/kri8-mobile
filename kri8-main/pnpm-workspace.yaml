@@ -82,10 +82,8 @@ onlyBuiltDependencies:
   - unrs-resolver
 
 overrides:
-  image-size: '2.0.3'
-  'metro@0.83.3>image-size': '2.0.3'
-  'metro@0.83.7>image-size': '2.0.3'
-  'pptxgenjs@4.0.1>image-size': '2.0.3'
+  # Metro 0.83.x requires the image-size 1.x synchronous file-path API.
+  image-size: 'npm:image-size-next@1.2.2'
   brace-expansion@>=4.0.0 <6.0.0: '5.1.6'
   js-yaml@>=4.0.0 <5.0.0: '4.3.2'
   ws@>=8.0.0 <9.0.0: '8.23.4'
@@ -186,9 +184,6 @@ overrides:
   http-cache-semantics@<4.3.0: '>=4.3.0'
   http-proxy-middleware@>=4.0.0-beta.0 <4.2.2: '>=4.2.2'
   http-proxy-middleware@>=4.0.0-beta.0 <=4.2.0: '>=4.2.1'
-  image-size@>=0.6.3 <=2.0.2: '>=2.0.3'
-  image-size@>=1.2.0 <=2.0.2: '>=2.0.3'
-  image-size@>=2.0.3 <3.0.0: '2.0.3'
   ip-address@<=10.3.0: '>=10.3.1'
   ip-address@<=10.5.0: '>=10.5.1'
   ip-address@<=10.7.0: '>=10.7.1'
