@@ -97,7 +97,11 @@ const markUsedSchema = z.object({
 
 /** Treat SQL LIKE metacharacters as literal search input. */
 export function ideaSearchPattern(query: string): string {
-  const escaped = query.replace(/[\\%_]/g, "\\function parsePositiveId(value: unknown): number | null {");
+  const escaped = query.replace(/[\\%_]/g, "\\$&");
+  return "%" + escaped + "%";
+}
+
+function parsePositiveId(value: unknown): number | null {");
   return "%" + escaped + "%";
 }
 
