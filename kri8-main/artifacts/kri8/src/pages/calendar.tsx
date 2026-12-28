@@ -33,7 +33,7 @@ const MONTH_NAMES = [
 
 const DAY_NAMES = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 
-const BASE_URL = import.meta.env.BASE_URL.replace(/\/$/, "");
+const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "").replace(/\/+$/, "");
 
 export default function CalendarPage() {
   const now = new Date();
@@ -80,7 +80,7 @@ export default function CalendarPage() {
       const token = await getToken();
       if (!token) throw new Error("Authentication required");
       const response = await fetch(
-        `${BASE_URL}/api/ideas/calendar?month=${encodeURIComponent(monthStr)}&limit=200&cursor=${cursor}`,
+        `${API_BASE_URL}/api/ideas/calendar?month=${encodeURIComponent(monthStr)}&limit=200&cursor=${cursor}`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
       if (!response.ok) throw new Error(`Could not load more calendar ideas (HTTP ${response.status})`);
