@@ -112,6 +112,8 @@ CREATE INDEX IF NOT EXISTS idx_friendships_addressee_id
 
 CREATE INDEX IF NOT EXISTS idx_messages_conversation_latest
   ON public.messages (sender_id, receiver_id, created_at, id);
+CREATE INDEX IF NOT EXISTS idx_messages_conversation_id
+  ON public.messages (sender_id, receiver_id, id);
 CREATE INDEX IF NOT EXISTS idx_messages_unread_conversation
   ON public.messages (receiver_id, sender_id, is_read);
 
@@ -209,6 +211,7 @@ BEGIN
       ('idx_friendships_requester_id', '(requester_id, id)'),
       ('idx_friendships_addressee_id', '(addressee_id, id)'),
       ('idx_messages_conversation_latest', '(sender_id, receiver_id, created_at, id)'),
+      ('idx_messages_conversation_id', '(sender_id, receiver_id, id)'),
       ('idx_messages_unread_conversation', '(receiver_id, sender_id, is_read)'),
       ('push_tokens_token_unique', '(token)'), ('push_tokens_user_idx', '(user_id)'),
       ('push_receipts_receipt_unique', '(receipt_id)'), ('push_receipts_created_idx', '(created_at)'),
