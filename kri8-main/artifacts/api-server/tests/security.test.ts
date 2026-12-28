@@ -5,7 +5,7 @@ import express, { type Request, type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
 import { PgDialect, type SQL } from "drizzle-orm/pg-core";
 import { createIdeasRouter } from "../src/routes/ideas.js";
-import { createSocialRouter, conversationListQuery, invalidPushTokenCleanupCondition } from "../src/routes/social.js";
+import { createSocialRouter, conversationListQuery, invalidPushTokenCleanupCondition, parseConversationCursor } from "../src/routes/social.js";
 import { requireAuth, notBlockedFromUserCondition, unregisterPushTokenSchema } from "../src/routes/users.js";
 import internalRouter, { extractInternalSecret } from "../src/routes/internal.js";
 import type { db } from "@workspace/db";
@@ -130,7 +130,20 @@ test("conversation list fetches one latest message per accepted friend instead o
   assert.match(query.sql, /LEFT JOIN LATERAL/);
   assert.match(query.sql, /is_read = false/);
   assert.doesNotMatch(query.sql, /DISTINCT ON/);
+  assert.match(query.sql, /LIMIT/);
   assert.ok(query.params.filter((value) => value === 42).length >= 4);
+
+  const cursor = parseConversationCursor("2026-12-28T01:02:03.456Z~123");
+  assert.deepEqual(cursor, { createdAt: "2026-12-28T01:02:03.456Z", id: 123 });
+  assert.equal(parseConversationCursor(["2026-12-28T01:02:03.456Z~123"]), null);
+  assert.equal(parseConversationCursor("2026-02-31T01:02:03.456Z~123"), null);
+  assert.equal(parseConversationCursor("2026-12-28T01:02:03.456Z~0"), null);
+
+  const pagedQuery = querySql(conversationListQuery(42, 11, cursor!));
+  assert.match(pagedQuery.sql, /\(latest\.created_at, latest\.id\) < \(/);
+  assert.match(pagedQuery.sql, /LIMIT/);
+  assert.ok(pagedQuery.params.includes(11));
+  assert.ok(pagedQuery.params.includes(123));
 });
 
 test("invalid Expo tokens are deleted only for the original recipient account", () => {
