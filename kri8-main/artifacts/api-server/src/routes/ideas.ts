@@ -494,11 +494,16 @@ router.delete("/:id", authenticate, async (req: any, res): Promise<void> => {
     await database.transaction(async (tx) => {
       await tx.execute(sql`
         WITH RECURSIVE to_delete AS (
-          SELECT id FROM ideas WHERE id = ${id} AND user_id = ${user.id}
+          -- Carry the visited path so legacy/corrupt cycles cannot recurse forever.
+          SELECT id, ARRAY[id] AS traversal_path
+          FROM ideas
+          WHERE id = ${id} AND user_id = ${user.id}
           UNION ALL
-          SELECT i.id FROM ideas i
+          SELECT i.id, td.traversal_path || i.id
+          FROM ideas i
           INNER JOIN to_delete td ON i.parent_idea_id = td.id
           WHERE i.user_id = ${user.id}
+            AND NOT i.id = ANY(td.traversal_path)
         )
         DELETE FROM ideas
         WHERE user_id = ${user.id}
