@@ -174,7 +174,7 @@ router.get("/friends", authenticate, async (req: any, res): Promise<void> => {
     const usersMap = new Map<number, typeof usersTable.$inferSelect>();
     if (userIds.size > 0) {
       const ids = [...userIds];
-      const users = await database.select().from(usersTable).where(inArray(usersTable.id, ids));
+      const users = await database.select().from(usersTable).where(inArray(usersTable.id, ids)).limit(ids.length);
       for (const u of users) usersMap.set(u.id, u);
     }
     usersMap.set(me.id, me);
@@ -362,7 +362,7 @@ router.get("/blocks", authenticate, async (req: any, res): Promise<void> => {
     const rows = pageRows.slice(0, limit);
     const ids = rows.map((row) => row.blockedId);
     const users = ids.length > 0
-      ? await database.select().from(usersTable).where(inArray(usersTable.id, ids))
+      ? await database.select().from(usersTable).where(inArray(usersTable.id, ids)).limit(ids.length)
       : [];
     const nextCursor = hasMore ? rows[rows.length - 1]?.id ?? null : null;
     res.setHeader("X-Next-Cursor", nextCursor === null ? "" : String(nextCursor));
