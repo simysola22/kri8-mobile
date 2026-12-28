@@ -262,7 +262,7 @@ paths:
     get:
       operationId: getCalendarIdeas
       tags: [ideas]
-      summary: Get ideas for a specific month (calendar view)
+      summary: Get a page of ideas for a specific month (calendar view)
       parameters:
         - name: month
           in: query
@@ -270,9 +270,28 @@ paths:
           schema:
             type: string
           description: "Month in YYYY-MM format"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 200
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
       responses:
         "200":
-          description: Ideas in the month
+          description: Page of ideas in the month
+          headers:
+            X-Next-Cursor:
+              description: ID cursor for the next page; empty when no more pages remain
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -284,7 +303,7 @@ paths:
     get:
       operationId: getIdea
       tags: [ideas]
-      summary: Get a single idea with its branches
+      summary: Get a single idea; load direct child branches from the paginated branch endpoint
       parameters:
         - name: id
           in: path
