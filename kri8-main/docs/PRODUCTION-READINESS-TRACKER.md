@@ -88,4 +88,4 @@ Kri8 is not release-ready until all P0 items and P1 items have evidence recorded
 
 ## Change log
 
-- 2026-12-28: Created tracker from the current reliability audit. Corrected the reliability workflow so it tests the triggering branch/commit rather than hard-coding the prior repair branch. Added push/PR triggers and Android/iOS/mobile-web export checks. Added explicit code comments for the single-instance rate-limit and process-local SSE constraints. Added a cycle guard to recursive idea deletion and a regression test for legacy/corrupt branch cycles.
+- 2026-12-28: Created tracker from the current reliability audit. Corrected the reliability workflow so it tests the triggering branch/commit rather than hard-coding the prior repair branch. Added push/PR triggers and Android/iOS/mobile-web export checks. Added explicit code comments for the single-instance rate-limit and process-local SSE constraints. Added a cycle guard to recursive idea deletion and a regression test for legacy/corrupt branch cycles. The initial CI run was cancelled by subsequent pushes, so no new green result is claimed.
