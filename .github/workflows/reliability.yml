@@ -138,7 +138,7 @@ jobs:
                       raise SystemExit(f"Unsafe archive path: {info.filename}")
                   zf.extract(info, dest)
           PY
-            SECRET_PATHS="$(find "$DEST" -type f \( -name '.env' -o -name '.env.local' -o -name '.env.production' -o -name 'id_rsa' -o -name 'id_ed25519' -o -name '*.pem' -o -name '*.p12' -o -name '*.key' \\) -print)"
+            SECRET_PATHS="$(find "$DEST" -type f \( -name '.env' -o -name '.env.local' -o -name '.env.production' -o -name 'id_rsa' -o -name 'id_ed25519' -o -name '*.pem' -o -name '*.p12' -o -name '*.key' \) -print)"
             if [ -n "$SECRET_PATHS" ]; then
               printf 'Potential credential files in archive:\n%s\n' "$SECRET_PATHS"
               exit 1
