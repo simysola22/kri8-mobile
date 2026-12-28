@@ -308,6 +308,8 @@ is_used?: boolean;
  * @nullable
  */
 parent_id?: number | null;
+limit?: number;
+cursor?: number;
 };
 
 export type GetRecentIdeasParams = {
