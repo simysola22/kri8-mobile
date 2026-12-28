@@ -164,6 +164,137 @@ jobs:
         run: pnpm audit || true
 
 
+  anonymize-approved-staging:
+    name: Anonymize approved data-backed staging snapshot
+    runs-on: ubuntu-latest
+    # One-time, owner-triggered operation. The exact commit message marker,
+    # branch, actor, and expected snapshot counts are all required.
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/codex/kri8-production-finalization' &&
+      github.actor == 'simysola22' &&
+      github.event.head_commit.message == 'ops: anonymize approved staging snapshot [approved-staging-anonymization]'
+    defaults:
+      run:
+        working-directory: kri8-main
+    env:
+      STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: kri8-main/pnpm-lock.yaml
+      - name: Install frozen dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Anonymize staging rows transactionally
+        working-directory: kri8-main/lib/db
+        run: |
+          if [ -z "$STAGING_DATABASE_URL" ]; then
+            echo "STAGING_DATABASE_URL is missing."
+            exit 1
+          fi
+          node --input-type=module <<'NODE'
+          import pg from "pg";
+
+          const pool = new pg.Pool({
+            connectionString: process.env.STAGING_DATABASE_URL,
+            connectionTimeoutMillis: 10000,
+            statement_timeout: 30000,
+            max: 1,
+          });
+          const client = await pool.connect();
+          const expected = { users: 10, ideas: 4, friendships: 0, messages: 0 };
+          try {
+            await client.query("BEGIN");
+            await client.query("SET LOCAL lock_timeout = '5s'");
+            await client.query("SET LOCAL statement_timeout = '30s'");
+            const identity = await client.query(
+              "SELECT current_database() AS database, current_schema() AS schema"
+            );
+            if (identity.rows[0].database !== "neondb" || identity.rows[0].schema !== "public") {
+              throw new Error("Unexpected staging database identity; refusing to mutate.");
+            }
+            await client.query(
+              "LOCK TABLE public.users, public.ideas, public.friendships, public.messages IN SHARE ROW EXCLUSIVE MODE"
+            );
+            const before = {};
+            for (const table of Object.keys(expected)) {
+              const result = await client.query(
+                `SELECT count(*)::int AS count FROM public.${table}`
+              );
+              before[table] = result.rows[0].count;
+            }
+            if (JSON.stringify(before) !== JSON.stringify(expected)) {
+              throw new Error(
+                `Snapshot precondition failed. Expected ${JSON.stringify(expected)}, found ${JSON.stringify(before)}. No changes committed.`
+              );
+            }
+
+            const users = await client.query(`
+              UPDATE public.users
+              SET email = 'kri8-staging-user-' || id::text || '@example.invalid',
+                  clerk_user_id = 'user_staging_' || id::text,
+                  name = 'Staging User ' || id::text,
+                  username = 'staging_user_' || id::text,
+                  bio = NULL,
+                  avatar_url = NULL,
+                  is_public = false
+            `);
+            const ideas = await client.query(`
+              UPDATE public.ideas
+              SET title = 'Staging idea ' || id::text,
+                  insight = NULL,
+                  origin = NULL,
+                  notes = NULL,
+                  video_editing_notes = NULL
+            `);
+            const messages = await client.query(`
+              UPDATE public.messages
+              SET content = 'Staging message ' || id::text
+            `);
+
+            const after = {};
+            for (const table of Object.keys(expected)) {
+              const result = await client.query(
+                `SELECT count(*)::int AS count FROM public.${table}`
+              );
+              after[table] = result.rows[0].count;
+            }
+            if (JSON.stringify(after) !== JSON.stringify(expected)) {
+              throw new Error("Row counts changed unexpectedly; transaction will roll back.");
+            }
+            const verification = await client.query(`
+              SELECT
+                count(*) FILTER (WHERE email NOT LIKE 'kri8-staging-user-%@example.invalid'
+                                  OR clerk_user_id NOT LIKE 'user_staging_%'
+                                  OR name NOT LIKE 'Staging User %'
+                                  OR username NOT LIKE 'staging_user_%'
+                                  OR bio IS NOT NULL OR avatar_url IS NOT NULL
+                                  OR is_public IS DISTINCT FROM false)::int AS unsanitized_users
+              FROM public.users
+            `);
+            if (verification.rows[0].unsanitized_users !== 0) {
+              throw new Error("User anonymization verification failed; transaction will roll back.");
+            }
+            await client.query("COMMIT");
+            console.log("Staging anonymization committed.");
+            console.log(`Rows anonymized: users=${users.rowCount}, ideas=${ideas.rowCount}, messages=${messages.rowCount}`);
+            console.log(`Row counts preserved: ${JSON.stringify(after)}`);
+            console.log("Friendship relationships and all primary/foreign-key IDs were preserved.");
+          } catch (error) {
+            await client.query("ROLLBACK");
+            throw error;
+          } finally {
+            client.release();
+            await pool.end();
+          }
+          NODE
+
   staging-database:
     name: Verify staging database connectivity and schema
     runs-on: ubuntu-latest
