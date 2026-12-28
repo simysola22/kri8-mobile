@@ -1,18 +1,28 @@
 name: Reliability checks
 
 on:
+  # Validate this working branch on every push, and validate proposed changes
+  # against main before they can be merged. Manual dispatch remains available.
+  push:
+    branches:
+      - codex/kri8-production-finalization
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Keep runs isolated by branch/PR so a newer commit does not cancel another
+# branch's validation run.
 concurrency:
-  group: reliability-manual
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   quality:
-    name: Typecheck and API regression tests
+    name: Typecheck, regression tests and production builds
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -23,9 +33,9 @@ jobs:
       CLERK_SECRET_KEY: test-secret-placeholder
       CLERK_PUBLISHABLE_KEY: test-publishable-placeholder
     steps:
+      # Do not pin checkout to another branch: the commit that triggered this
+      # workflow must be the exact code being tested.
       - uses: actions/checkout@v7
-        with:
-          ref: codex/reliability-repairs
       - uses: pnpm/action-setup@v6
         with:
           version: 10
@@ -44,14 +54,16 @@ jobs:
         run: pnpm --filter @workspace/kri8-mobile typecheck
       - name: Run API regression tests
         run: pnpm run test:api
-
       - name: Build API production bundle
         run: pnpm --filter @workspace/api-server build
       - name: Build web production bundle
         run: pnpm --filter @workspace/kri8 build
       - name: Export mobile Android bundle
-        run: EXPO_DEBUG=1 pnpm --filter @workspace/kri8-mobile exec expo export --platform android --output-dir /tmp/kri8-mobile-export
-
+        run: pnpm --filter @workspace/kri8-mobile exec expo export --platform android --output-dir /tmp/kri8-mobile-android
+      - name: Export mobile iOS bundle
+        run: pnpm --filter @workspace/kri8-mobile exec expo export --platform ios --output-dir /tmp/kri8-mobile-ios
+      - name: Export mobile web bundle
+        run: pnpm --filter @workspace/kri8-mobile exec expo export --platform web --output-dir /tmp/kri8-mobile-web
 
   security:
     name: Secret scan and dependency audit
@@ -62,10 +74,10 @@ jobs:
       run:
         working-directory: kri8-main
     steps:
+      # Scan the triggering commit's complete reachable history.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          ref: codex/reliability-repairs
       - uses: pnpm/action-setup@v6
         with:
           version: 10
@@ -80,7 +92,6 @@ jobs:
         uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Scan all reachable Git history
         run: |
           GITLEAKS_BIN="$(command -v gitleaks || find /tmp -type f -name gitleaks -perm -111 | head -n 1)"
@@ -115,7 +126,7 @@ jobs:
               if len(infos) > 10000 or total > 100_000_000:
                   raise SystemExit("Archive exceeds inspection safety limits")
               for info in infos:
-                  normalized = info.filename.replace("\\", "/")
+                  normalized = info.filename.replace("\\\\", "/")
                   entry_path = pathlib.PurePosixPath(normalized)
                   if entry_path.is_absolute() or ".." in entry_path.parts:
                       raise SystemExit(f"Unsafe archive path: {info.filename}")
@@ -127,9 +138,9 @@ jobs:
                       raise SystemExit(f"Unsafe archive path: {info.filename}")
                   zf.extract(info, dest)
           PY
-            SECRET_PATHS="$(find "$DEST" -type f \( -name '.env' -o -name '.env.local' -o -name '.env.production' -o -name 'id_rsa' -o -name 'id_ed25519' -o -name '*.pem' -o -name '*.p12' -o -name '*.key' \) -print)"
+            SECRET_PATHS="$(find "$DEST" -type f \\( -name '.env' -o -name '.env.local' -o -name '.env.production' -o -name 'id_rsa' -o -name 'id_ed25519' -o -name '*.pem' -o -name '*.p12' -o -name '*.key' \\) -print)"
             if [ -n "$SECRET_PATHS" ]; then
-              printf 'Potential credential files in archive:\n%s\n' "$SECRET_PATHS"
+              printf 'Potential credential files in archive:\\n%s\\n' "$SECRET_PATHS"
               exit 1
             fi
           done <<< "$ARCHIVES"
