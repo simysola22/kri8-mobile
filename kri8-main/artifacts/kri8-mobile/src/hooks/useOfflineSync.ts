@@ -33,6 +33,10 @@ const syncStateListeners = new Set<SyncStateListener>();
 const activeSyncUsers = new Set<string>();
 const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+export function isSyncActive(ownerId: string): boolean {
+  return activeSyncUsers.has(ownerId);
+}
+
 export function subscribeSyncState(listener: SyncStateListener): () => void {
   syncStateListeners.add(listener);
   return () => syncStateListeners.delete(listener);
