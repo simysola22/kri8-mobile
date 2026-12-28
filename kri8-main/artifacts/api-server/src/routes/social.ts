@@ -380,10 +380,15 @@ router.delete("/blocks/:userId", authenticate, async (req: any, res): Promise<vo
     if (!me) { res.status(401).json({ error: "User not found" }); return; }
     const blockedId = parsePositiveId(req.params.userId);
     if (blockedId === null || blockedId === me.id) { res.status(400).json({ error: "Invalid user" }); return; }
-    await database.delete(blocksTable).where(and(
-      eq(blocksTable.blockerId, me.id),
-      eq(blocksTable.blockedId, blockedId),
-    ));
+    // Serialize unblocking against block and friend-request creation so a
+    // concurrent block cannot be accidentally removed by a stale unblock.
+    await database.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${pairLockKey(me.id, blockedId)}))`);
+      await tx.delete(blocksTable).where(and(
+        eq(blocksTable.blockerId, me.id),
+        eq(blocksTable.blockedId, blockedId),
+      ));
+    });
     res.status(204).send();
   } catch (err) {
     req.log.error({ err }, "Failed to unblock user");
