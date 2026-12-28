@@ -397,6 +397,39 @@ test("cross-user idea reads are rejected and the SQL ownership condition is pres
   }
 });
 
+test("idea detail does not recursively load the full branch subtree", async () => {
+  let recursiveQueryCalled = false;
+  const rootIdea = {
+    id: 77, userId: 42, title: "Root idea", insight: null, origin: null,
+    notes: null, videoEditingNotes: null, createdDate: "2025-01-01", usedDate: null,
+    customDate: null, isUsed: false, parentIdeaId: null, branchCount: 2,
+    isProfileVisible: false, createdAt: new Date("2025-01-01T00:00:00.000Z"),
+    updatedAt: new Date("2025-01-01T00:00:00.000Z"),
+  };
+  const database = fakeSelectDatabase([[rootIdea]], {
+    onExecute: () => {
+      recursiveQueryCalled = true;
+      return { rows: [] };
+    },
+  });
+  const server = await start(makeApp(createIdeasRouter({
+    database,
+    authenticate,
+    getUser: getTestUser,
+  })));
+
+  try {
+    const response = await fetch(`${server.url}/77`);
+    assert.equal(response.status, 200);
+    const idea = await response.json() as { branches: unknown[]; branchCount: number };
+    assert.deepEqual(idea.branches, []);
+    assert.equal(idea.branchCount, 2);
+    assert.equal(recursiveQueryCalled, false);
+  } finally {
+    await server.close();
+  }
+});
+
 test("branch pages return bounded direct children scoped to the current owner", async () => {
   const branchConditions: SQL[] = [];
   const makeBranch = (id: number) => ({
