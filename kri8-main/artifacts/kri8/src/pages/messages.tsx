@@ -102,6 +102,7 @@ export default function MessagesPage() {
   const [loadingMoreConversations, setLoadingMoreConversations] = useState(false);
   const [loadMoreConversationsError, setLoadMoreConversationsError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const messageRequestId = useRef(0);
   const { toast } = useToast();
   const { getToken } = useAuth();
 
@@ -139,6 +140,7 @@ export default function MessagesPage() {
   ).sort((a, b) => a.id - b.id);
 
   useEffect(() => {
+    messageRequestId.current += 1;
     setOlderMessages([]);
     setHasOlderMessages(false);
     setHasLoadedOlderPage(false);
@@ -150,15 +152,17 @@ export default function MessagesPage() {
     if (!hasLoadedOlderPage) setHasOlderMessages((messages as Message[]).length === 50);
   }, [messages, hasLoadedOlderPage]);
 
+  const latestMessageId = messageList[messageList.length - 1]?.id;
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messageList.length]);
+  }, [latestMessageId]);
 
   const loadOlderMessages = async () => {
     if (!selectedPartner || loadingOlderMessages || !hasOlderMessages || messageList.length === 0) return;
     const before = messageList[0].id;
     setLoadingOlderMessages(true);
     setOlderMessagesError(null);
+    const requestId = messageRequestId.current;
     try {
       const token = await getToken();
       if (!token) throw new Error("Authentication required");
@@ -168,6 +172,7 @@ export default function MessagesPage() {
       );
       if (!response.ok) throw new Error(`Could not load older messages (HTTP ${response.status})`);
       const page = await response.json() as Message[];
+      if (messageRequestId.current !== requestId) return;
       setOlderMessages((current) => {
         const byId = new Map(current.map((message) => [message.id, message]));
         for (const message of page) byId.set(message.id, message);
@@ -176,9 +181,11 @@ export default function MessagesPage() {
       setHasLoadedOlderPage(true);
       setHasOlderMessages(page.length === 50);
     } catch (error) {
-      setOlderMessagesError(error instanceof Error ? error.message : "Could not load older messages.");
+      if (messageRequestId.current === requestId) {
+        setOlderMessagesError(error instanceof Error ? error.message : "Could not load older messages.");
+      }
     } finally {
-      setLoadingOlderMessages(false);
+      if (messageRequestId.current === requestId) setLoadingOlderMessages(false);
     }
   };
 
