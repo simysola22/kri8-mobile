@@ -46,26 +46,29 @@ export default function SyncRecoveryScreen() {
   }, [refresh]);
 
   const retryOne = async (id: string) => {
-    if (!userId || retryingId || isSyncing || !isOnline) return;
+    if (!userId || currentUserIdRef.current !== userId || retryingId || isSyncing || !isOnline) return;
     setRetryingId(id);
     retryQueuedMutation(id, userId);
     refresh();
     try {
       await runSync(getToken, userId, () => currentUserIdRef.current);
     } finally {
-      refresh();
-      setRetryingId(null);
+      if (currentUserIdRef.current === userId) {
+        refresh();
+        setRetryingId(null);
+      }
     }
   };
 
   const discardOne = (id: string) => {
-    if (!userId || isSyncing) return;
+    if (!userId || currentUserIdRef.current !== userId || isSyncing) return;
     Alert.alert(
       'Discard this queued change?',
       'This removes the saved retry from this device. If the server already processed the request before the connection failed, the server-side change may still exist.',
       [
         { text: 'Keep', style: 'cancel' },
         { text: 'Discard', style: 'destructive', onPress: () => {
+          if (currentUserIdRef.current !== userId) return;
           discardQueuedMutation(id, userId);
           refresh();
         } },
@@ -74,15 +77,17 @@ export default function SyncRecoveryScreen() {
   };
 
   const retryAll = async () => {
-    if (!userId || retryingId || isSyncing || !isOnline || paused.length === 0) return;
+    if (!userId || currentUserIdRef.current !== userId || retryingId || isSyncing || !isOnline || paused.length === 0) return;
     setRetryingId('all');
     for (const mutation of paused) retryQueuedMutation(mutation.id, userId);
     refresh();
     try {
       await runSync(getToken, userId, () => currentUserIdRef.current);
     } finally {
-      refresh();
-      setRetryingId(null);
+      if (currentUserIdRef.current === userId) {
+        refresh();
+        setRetryingId(null);
+      }
     }
   };
 
