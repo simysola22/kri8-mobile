@@ -50,6 +50,7 @@ function fakeSelectDatabase(
     onExecute?: (query: SQL) => { rows: unknown[] };
     onUpdate?: () => void;
     onInsert?: () => void;
+    onDelete?: () => void;
   } = {},
 ) {
   let call = 0;
@@ -84,6 +85,14 @@ function fakeSelectDatabase(
               };
             },
           };
+        },
+      };
+    },
+    delete() {
+      return {
+        where: async () => {
+          options.onDelete?.();
+          return [];
         },
       };
     },
@@ -635,6 +644,25 @@ test("a block in either direction prevents messaging", async () => {
     });
     assert.equal(response.status, 403);
     assert.equal(insertCalled, false);
+  } finally {
+    await server.close();
+  }
+});
+
+test("unblocking serializes with block and friend-request operations", async () => {
+  const events: string[] = [];
+  const database = fakeSelectDatabase([
+    [{ id: 42, clerkUserId: testClerkId, isPublic: true }],
+  ], {
+    onExecute: () => { events.push("pair-lock"); return { rows: [] }; },
+    onDelete: () => { events.push("delete-block"); },
+  });
+  const server = await start(makeApp(createSocialRouter({ database, authenticate })));
+
+  try {
+    const response = await fetch(`${server.url}/blocks/13`, { method: "DELETE" });
+    assert.equal(response.status, 204);
+    assert.deepEqual(events, ["pair-lock", "delete-block"]);
   } finally {
     await server.close();
   }
