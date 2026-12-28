@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { getAuth } from "@clerk/express";
 import { db, usersTable, pushTokensTable, blocksTable } from "@workspace/db";
 import { eq, or, ilike, ne, and, sql, notInArray } from "drizzle-orm";
 import { z } from "zod";
@@ -34,10 +35,12 @@ function usernameValidationError(username: string): string | null {
 function safeGetAuth(req: any): { userId: string | null; sessionClaims: Record<string, unknown> } {
   if (isDevMode) return { userId: null, sessionClaims: {} };
   try {
-    const { getAuth } = require("@clerk/express") as typeof import("@clerk/express");
+    // Use the ESM import directly. A dynamic CommonJS require here depends on
+    // the build-time global require shim and can silently disable auth if absent.
     const auth = getAuth(req);
     return { userId: auth?.userId ?? null, sessionClaims: (auth?.sessionClaims ?? {}) as Record<string, unknown> };
   } catch {
+    // Requests outside Clerk middleware (for example isolated route tests) are unauthenticated.
     return { userId: null, sessionClaims: {} };
   }
 }
