@@ -144,6 +144,7 @@ test("conversation list fetches one latest message per accepted friend instead o
   assert.match(pagedQuery.sql, /LIMIT/);
   assert.ok(pagedQuery.params.includes(11));
   assert.ok(pagedQuery.params.includes(123));
+  assert.ok(pagedQuery.params.includes("2026-12-28 01:02:03.456"));
 });
 
 test("invalid Expo tokens are deleted only for the original recipient account", () => {
