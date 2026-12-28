@@ -182,12 +182,15 @@ test("friend and block list endpoints return stable continuation cursors", async
     ],
     [{ id: 99, name: "Friend", username: "friend", bio: null, avatarUrl: null }],
   ], { onWhere: (condition) => friendConditions.push(condition) });
-  let friendRouteError: unknown;
-  const friendServer = await start(makeApp(createSocialRouter({ database: friendDatabase, authenticate }), (value) => { friendRouteError = value; }));
+  let friendRouteError = "No route error captured";
+  const friendServer = await start(makeApp(createSocialRouter({ database: friendDatabase, authenticate }), (value) => {
+    const error = (value as { err?: { stack?: string; message?: string } }).err;
+    friendRouteError = error?.stack ?? error?.message ?? String(value);
+  }));
 
   try {
     const response = await fetch(`${friendServer.url}/friends?limit=1&cursor=50`);
-    assert.equal(response.status, 200, `Friend route error: ${JSON.stringify(friendRouteError)}`);
+    assert.equal(response.status, 200, `Friend route error: ${friendRouteError}`);
     const body = await response.json() as { friends: Array<{ id: number }>; nextCursor: number | null };
     assert.deepEqual(body.friends.map((user) => user.id), [99]);
     assert.equal(body.nextCursor, 49);
