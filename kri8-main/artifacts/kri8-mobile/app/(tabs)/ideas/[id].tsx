@@ -140,16 +140,23 @@ export default function IdeaDetailScreen() {
               Branches
             </Text>
             {branches.map((branch) => (
-              <GlassCard key={branch.id} style={styles.branchCard}>
-                <Text style={[styles.branchTitle, { color: theme.text }]}>
-                  {branch.title}
-                </Text>
-                {branch.insight && (
-                  <Text style={[styles.branchInsight, { color: theme.textMuted }]}>
-                    {branch.insight}
+              <TouchableOpacity
+                key={branch.id}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                onPress={() => router.push({ pathname: '/(tabs)/ideas/[id]', params: { id: String(branch.id) } })}
+              >
+                <GlassCard style={styles.branchCard}>
+                  <Text style={[styles.branchTitle, { color: theme.text }]}>
+                    {branch.title}
                   </Text>
-                )}
-              </GlassCard>
+                  {branch.insight && (
+                    <Text style={[styles.branchInsight, { color: theme.textMuted }]}>
+                      {branch.insight}
+                    </Text>
+                  )}
+                </GlassCard>
+              </TouchableOpacity>
             ))}
             {branchQuery.hasNextPage && (
               <TouchableOpacity
