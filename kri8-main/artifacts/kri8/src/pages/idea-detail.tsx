@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useAuth } from "@clerk/react";
 import { useParams, useLocation } from "wouter";
 import { 
   useGetIdea, 
@@ -32,6 +33,7 @@ export default function IdeaDetail() {
   const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
   const { toast } = useToast();
+  const { getToken } = useAuth();
   
   const { data: idea, isLoading } = useGetIdea(Number(id), {
     query: { enabled: !!id, queryKey: getGetIdeaQueryKey(Number(id)) }
@@ -40,6 +42,44 @@ export default function IdeaDetail() {
   const { data: branches = [] } = useListBranches(Number(id), {
     query: { enabled: !!id, queryKey: getListBranchesQueryKey(Number(id)) }
   });
+  const [extraBranches, setExtraBranches] = useState<any[]>([]);
+  const [hasMoreBranches, setHasMoreBranches] = useState(false);
+  const [loadingMoreBranches, setLoadingMoreBranches] = useState(false);
+  const [loadMoreBranchesError, setLoadMoreBranchesError] = useState<string | null>(null);
+  const branchList = Array.from(
+    new Map([...extraBranches, ...(branches as any[])].map((branch) => [branch.id, branch])).values(),
+  ).sort((a, b) => b.id - a.id);
+
+  useEffect(() => {
+    if (extraBranches.length === 0) setHasMoreBranches((branches as any[]).length === 50);
+  }, [branches, extraBranches.length]);
+
+  const loadMoreBranches = async () => {
+    if (!idea || loadingMoreBranches || !hasMoreBranches || branchList.length === 0) return;
+    const cursor = branchList[branchList.length - 1].id;
+    setLoadingMoreBranches(true);
+    setLoadMoreBranchesError(null);
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Authentication required");
+      const response = await fetch(
+        `${BASE_URL}/api/ideas/${idea.id}/branches?limit=50&cursor=${cursor}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (!response.ok) throw new Error(`Could not load branches (HTTP ${response.status})`);
+      const page = await response.json() as any[];
+      setExtraBranches((current) => {
+        const byId = new Map(current.map((branch) => [branch.id, branch]));
+        for (const branch of page) byId.set(branch.id, branch);
+        return [...byId.values()];
+      });
+      setHasMoreBranches(page.length === 50);
+    } catch (error) {
+      setLoadMoreBranchesError(error instanceof Error ? error.message : "Could not load more branches.");
+    } finally {
+      setLoadingMoreBranches(false);
+    }
+  };
 
   const updateIdea = useUpdateIdea();
   const deleteIdea = useDeleteIdea();
@@ -149,9 +189,9 @@ export default function IdeaDetail() {
             <Button variant="outline" onClick={() => setIsBranchOpen(true)} className="border-white/10">
               <GitBranch className="h-4 w-4 mr-2" />
               Branch
-              {(branches as any[]).length > 0 && (
+              {branchList.length > 0 && (
                 <Badge variant="secondary" className="ml-2 h-5 px-1.5 text-xs">
-                  {(branches as any[]).length}
+                  {branchList.length}
                 </Badge>
               )}
             </Button>
@@ -231,7 +271,7 @@ export default function IdeaDetail() {
         </div>
 
         {/* Branches Section */}
-        {(branches as any[]).length > 0 && (
+        {branchList.length > 0 && (
           <div className="space-y-3">
             <div className="flex items-center gap-2">
               <GitBranch className="h-4 w-4 text-primary" />
@@ -239,7 +279,7 @@ export default function IdeaDetail() {
               <Badge variant="secondary" className="h-5 px-1.5 text-xs">{(branches as any[]).length}</Badge>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              {(branches as any[]).map((branch: any) => (
+              {branchList.map((branch: any) => (
                 <Link key={branch.id} href={`/ideas/${branch.id}`}>
                   <Card className="group cursor-pointer bg-card/50 border-white/5 hover:border-primary/40 transition-all duration-200">
                     <CardHeader className="pb-2">
@@ -258,6 +298,14 @@ export default function IdeaDetail() {
                   </Card>
                 </Link>
               ))}
+              {hasMoreBranches && (
+                <div className="space-y-2">
+                  <Button variant="outline" className="w-full border-white/15" onClick={() => void loadMoreBranches()} disabled={loadingMoreBranches}>
+                    {loadingMoreBranches ? "Loading…" : "Load more branches"}
+                  </Button>
+                  {loadMoreBranchesError && <p className="text-xs text-destructive">{loadMoreBranchesError}</p>}
+                </div>
+              )}
               <button
                 onClick={() => setIsBranchOpen(true)}
                 className="flex items-center justify-center gap-2 p-4 rounded-xl border border-dashed border-white/10 text-muted-foreground hover:text-foreground hover:border-primary/30 transition-colors text-sm"
