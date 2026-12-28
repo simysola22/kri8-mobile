@@ -33,10 +33,12 @@ export const ideasTable = pgTable("ideas", {
   index("idx_ideas_user_used").on(table.userId, table.isUsed),
   // Branch lookups: find children of a parent idea
   index("idx_ideas_parent").on(table.parentIdeaId),
-  index("idx_ideas_user_parent").on(table.userId, table.parentIdeaId),
-  // Calendar date range queries
-  index("idx_ideas_custom_date").on(table.userId, table.customDate),
-  index("idx_ideas_used_date").on(table.userId, table.usedDate),
+  // Direct-child branch pagination: owner + parent + stable ID cursor.
+  index("idx_ideas_user_parent_id").on(table.userId, table.parentIdeaId, table.id),
+  // Calendar month filters use one of three date columns and paginate by ID.
+  index("idx_ideas_user_created_date_id").on(table.userId, table.createdDate, table.id),
+  index("idx_ideas_user_used_date_id").on(table.userId, table.usedDate, table.id),
+  index("idx_ideas_user_custom_date_id").on(table.userId, table.customDate, table.id),
   // Auto-mark-used: find pending ideas with past customDate
   index("idx_ideas_automark").on(table.userId, table.isUsed, table.customDate),
 ]);
