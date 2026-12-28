@@ -95,15 +95,19 @@ app.use(
   }),
 );
 
-// Clerk proxy must be mounted before express.json()
-app.use(CLERK_PROXY_PATH, clerkProxyMiddleware());
-
+// CORS must run before the Clerk proxy so cross-origin frontend auth requests
+// receive the same exact-origin policy and response headers as other API calls.
 app.use(cors({
   credentials: true,
   origin: buildCorsOrigin(),
   // Cursor headers are read by browser clients hosted on a separate origin.
   exposedHeaders: ["X-Next-Cursor"],
 }));
+
+// Keep the proxy before express.json(), but do not let it bypass API rate limits.
+// Clerk proxy requests are not authenticated by Clerk middleware yet, so the
+// shared limiter safely falls back to the trusted client IP.
+app.use(CLERK_PROXY_PATH, globalLimiter, clerkProxyMiddleware());
 
 // EventSource (SSE) cannot send custom headers.  In cross-origin deployments
 // (e.g. Vercel frontend → Render backend) the browser session cookie won't
