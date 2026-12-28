@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,7 +21,7 @@ function getMutationSummary(body: unknown): string | null {
 export default function SyncRecoveryScreen() {
   const { getToken, userId } = useAuth();
   const currentUserIdRef = useRef(userId);
-  useEffect(() => { currentUserIdRef.current = userId; }, [userId]);
+  currentUserIdRef.current = userId;
   const router = useRouter();
   const theme = useActiveTheme();
   const insets = useSafeAreaInsets();
@@ -33,8 +33,14 @@ export default function SyncRecoveryScreen() {
     setPaused(userId ? getPausedQueue(userId) : []);
   }, [userId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Replace the visible queue immediately when the authenticated account
+    // changes; do not briefly render the previous account's recovery items.
+    setRetryingId(null);
     refresh();
+  }, [refresh]);
+
+  useEffect(() => {
     const interval = setInterval(refresh, 2000);
     return () => clearInterval(interval);
   }, [refresh]);
