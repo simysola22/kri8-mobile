@@ -95,6 +95,12 @@ const markUsedSchema = z.object({
   usedDate: dateOnlySchema.optional(),
 }).strict();
 
+/** Treat SQL LIKE metacharacters as literal search input. */
+export function ideaSearchPattern(query: string): string {
+  const escaped = query.replace(/[\\%_]/g, "\\function parsePositiveId(value: unknown): number | null {");
+  return "%" + escaped + "%";
+}
+
 function parsePositiveId(value: unknown): number | null {
   if (typeof value !== "string" || !/^[1-9]\d*$/.test(value)) return null;
   const parsed = Number(value);
@@ -161,7 +167,7 @@ router.get("/", authenticate, async (req: any, res): Promise<void> => {
 
     // Push search down to DB — avoids fetching all rows
     if (search && typeof search === "string" && search.trim()) {
-      const pattern = `%${search.trim()}%`;
+      const pattern = ideaSearchPattern(search.trim());
       conditions.push(
         or(
           ilike(ideasTable.title, pattern),
