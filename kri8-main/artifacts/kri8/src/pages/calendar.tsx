@@ -53,7 +53,7 @@ export default function CalendarPage() {
   const activeExtraIdeas = calendarDataKey === activeCalendarKey ? extraIdeas : [];
   const { data: ideas = [], isLoading } = useGetCalendarIdeas(
     { month: monthStr },
-    { query: { queryKey: getGetCalendarIdeasQueryKey({ month: monthStr }) } }
+    { query: { queryKey: [...getGetCalendarIdeasQueryKey({ month: monthStr }), userId ?? "anonymous"] } }
   );
   const initialIdeas = ideas as Idea[];
   const calendarIdeas = Array.from(
