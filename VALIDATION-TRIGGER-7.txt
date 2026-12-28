@@ -1,0 +1,1 @@
+Final isolated validation pass for all current reliability-repairs commits, including account-scoped queue state, message pagination isolation, public-profile branch opt-in, recursive CTE cycle guard, and API 404 handling.
