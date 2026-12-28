@@ -78,8 +78,10 @@ export function parseConversationCursor(value: unknown): ConversationCursor | nu
 }
 
 export function conversationListQuery(userId: number, limit = 51, cursor?: ConversationCursor) {
+  // messages.created_at is a PostgreSQL timestamp without time zone.
+  const cursorTimestamp = cursor?.createdAt.replace("T", " ").replace("Z", "");
   const cursorClause = cursor
-    ? sql`WHERE (latest.created_at, latest.id) < (${cursor.createdAt}::timestamptz, ${cursor.id})`
+    ? sql`WHERE (latest.created_at, latest.id) < (${cursorTimestamp}::timestamp, ${cursor.id})`
     : sql``;
   return sql`SELECT
     friendship.partner_id,
