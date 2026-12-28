@@ -11,6 +11,7 @@ import { globalLimiter, writeLimiter } from "./middlewares/rateLimit";
 import { isDevMode, devAuthMiddleware } from "./middlewares/devAuthMiddleware";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { pool } from "@workspace/db";
 
 // Fail closed: in any non-development environment, Clerk keys are mandatory.
 // Missing keys in production would enable the dev-auth bypass for all users.
@@ -51,6 +52,13 @@ function buildCorsOrigin(): CorsOptions["origin"] {
 }
 
 const app: Express = express();
+
+// pg emits idle-client errors on the pool. Handle them explicitly so a
+// transient network/database failure is logged rather than becoming an
+// unhandled EventEmitter error that terminates the API process.
+pool.on("error", (err) => {
+  logger.error({ err }, "Unexpected PostgreSQL idle-client error");
+});
 app.disable("x-powered-by");
 
 // Trust the reverse proxy (Render or another load balancer) so
