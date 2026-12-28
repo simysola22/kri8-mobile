@@ -166,4 +166,118 @@ ALTER TABLE public.friendships
 ALTER TABLE public.friendships
   VALIDATE CONSTRAINT friendships_valid_status;
 
+
+-- Postflight: IF NOT EXISTS is name-based in PostgreSQL. Fail the transaction
+-- if a pre-existing object with a required name has a different definition.
+DO $$
+DECLARE
+  item record;
+  actual_definition text;
+BEGIN
+  FOR item IN
+    SELECT * FROM (VALUES
+      ('push_tokens', 'user_id'), ('push_tokens', 'token'), ('push_tokens', 'platform'),
+      ('push_receipts', 'user_id'), ('push_receipts', 'receipt_id'), ('push_receipts', 'token'),
+      ('user_blocks', 'blocker_id'), ('user_blocks', 'blocked_id'),
+      ('idempotency_keys', 'user_id'), ('idempotency_keys', 'scope'),
+      ('idempotency_keys', 'key'), ('idempotency_keys', 'request_hash'),
+      ('idempotency_keys', 'status_code'), ('idempotency_keys', 'response'),
+      ('ideas', 'is_profile_visible')
+    ) AS required(table_name, column_name)
+  LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = item.table_name
+        AND column_name = item.column_name
+    ) THEN
+      RAISE EXCEPTION 'Postflight failed: missing column %.%', item.table_name, item.column_name;
+    END IF;
+  END LOOP;
+
+  FOR item IN
+    SELECT * FROM (VALUES
+      ('users_username_lower_unique', 'lower(username)'),
+      ('idx_ideas_user_id', '(user_id, id)'),
+      ('idx_ideas_profile_id', '(user_id, is_profile_visible, id)'),
+      ('idx_ideas_profile_gallery', '(user_id, is_profile_visible, created_at)'),
+      ('idx_ideas_user_parent_id', '(user_id, parent_idea_id, id)'),
+      ('idx_ideas_user_created_date_id', '(user_id, created_date, id)'),
+      ('idx_ideas_user_used_date_id', '(user_id, used_date, id)'),
+      ('idx_ideas_user_custom_date_id', '(user_id, custom_date, id)'),
+      ('friendships_pair_unique', 'least(requester_id, addressee_id)'),
+      ('idx_friendships_requester_id', '(requester_id, id)'),
+      ('idx_friendships_addressee_id', '(addressee_id, id)'),
+      ('idx_messages_conversation_latest', '(sender_id, receiver_id, created_at, id)'),
+      ('idx_messages_unread_conversation', '(receiver_id, sender_id, is_read)'),
+      ('push_tokens_token_unique', '(token)'), ('push_tokens_user_idx', '(user_id)'),
+      ('push_receipts_receipt_unique', '(receipt_id)'), ('push_receipts_created_idx', '(created_at)'),
+      ('user_blocks_pair_unique', '(blocker_id, blocked_id)'),
+      ('user_blocks_blocked_idx', '(blocked_id)'), ('user_blocks_blocker_id_idx', '(blocker_id, id)'),
+      ('idempotency_user_scope_key_unique', '(user_id, scope, key)'),
+      ('idempotency_created_idx', '(created_at)')
+    ) AS required(index_name, expected_fragment)
+  LOOP
+    SELECT lower(pg_get_indexdef(indexrelid))
+      INTO actual_definition
+    FROM pg_index
+    WHERE indexrelid = to_regclass('public.' || item.index_name);
+
+    IF actual_definition IS NULL
+       OR position(lower(item.expected_fragment) IN actual_definition) = 0 THEN
+      RAISE EXCEPTION 'Postflight failed: index % missing or has unexpected definition (expected fragment: %)',
+        item.index_name, item.expected_fragment;
+    END IF;
+  END LOOP;
+
+  FOR item IN
+    SELECT unnest(ARRAY[
+      'users_username_lower_unique', 'friendships_pair_unique',
+      'push_tokens_token_unique', 'push_receipts_receipt_unique',
+      'user_blocks_pair_unique', 'idempotency_user_scope_key_unique'
+    ]) AS index_name
+  LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_index
+      WHERE indexrelid = to_regclass('public.' || item.index_name)
+        AND indisunique AND indisvalid
+    ) THEN
+      RAISE EXCEPTION 'Postflight failed: unique index % is absent, invalid, or non-unique', item.index_name;
+    END IF;
+  END LOOP;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.friendships'::regclass
+      AND conname = 'friendships_no_self'
+      AND pg_get_constraintdef(oid) ILIKE '%requester_id <> addressee_id%'
+      AND convalidated
+  ) THEN
+    RAISE EXCEPTION 'Postflight failed: friendships_no_self constraint missing or incorrect';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.friendships'::regclass
+      AND conname = 'friendships_valid_status'
+      AND position('status' IN lower(pg_get_constraintdef(oid))) > 0
+      AND position('pending' IN lower(pg_get_constraintdef(oid))) > 0
+      AND position('accepted' IN lower(pg_get_constraintdef(oid))) > 0
+      AND position('rejected' IN lower(pg_get_constraintdef(oid))) > 0
+      AND convalidated
+  ) THEN
+    RAISE EXCEPTION 'Postflight failed: friendships_valid_status constraint missing or incorrect';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.user_blocks'::regclass
+      AND conname = 'user_blocks_no_self'
+      AND pg_get_constraintdef(oid) ILIKE '%blocker_id <> blocked_id%'
+      AND convalidated
+  ) THEN
+    RAISE EXCEPTION 'Postflight failed: user_blocks_no_self constraint missing or incorrect';
+  END IF;
+END $$;
+
 COMMIT;
