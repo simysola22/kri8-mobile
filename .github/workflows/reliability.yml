@@ -285,6 +285,7 @@ jobs:
             await writeFile("staging-schema-inventory.json", JSON.stringify(inventory, null, 2));
             console.log(`Read-only schema inventory captured: ${columns.rows.length} columns, ${indexes.rows.length} indexes, ${constraints.rows.length} constraints, ${sequences.rows.length} sequences.`);
             console.log("No application rows were queried or exported.");
+            console.log("STAGING_SCHEMA_INVENTORY_JSON=" + JSON.stringify(inventory));
           } finally {
             await pool.end();
           }
