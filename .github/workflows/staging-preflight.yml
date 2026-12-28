@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     if: >-
       github.actor == 'simysola22' &&
-      github.event.head_commit.message == 'ci: run read-only staging migration preflight [staging-preflight]'
+      contains(github.event.head_commit.message, '[staging-preflight]')
     defaults:
       run:
         working-directory: kri8-main/lib/db
