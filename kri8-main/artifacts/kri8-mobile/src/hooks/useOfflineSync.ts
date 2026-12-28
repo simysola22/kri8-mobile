@@ -149,9 +149,10 @@ export async function runSync(
     // remains active; a network-change event is not guaranteed after a 5xx.
     const nextRetryAt = getNextRetryAt(ownerId);
     const retryAt = nextRetryAt ?? (fallbackRetryDelayMs ? Date.now() + fallbackRetryDelayMs : undefined);
+    const existingTimer = retryTimers.get(ownerId);
+    if (existingTimer) clearTimeout(existingTimer);
+    retryTimers.delete(ownerId);
     if (retryAt !== undefined && getCurrentUserId && getCurrentUserId() === ownerId) {
-      const existingTimer = retryTimers.get(ownerId);
-      if (existingTimer) clearTimeout(existingTimer);
       const timer = setTimeout(() => {
         retryTimers.delete(ownerId);
         if (getCurrentUserId() === ownerId) {
