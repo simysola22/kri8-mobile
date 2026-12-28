@@ -93,6 +93,8 @@ export default function MessagesPage() {
   const [selectedPartner, setSelectedPartner] = useState<UserPublic | null>(null);
   const [messageText, setMessageText] = useState("");
   const [extraConversations, setExtraConversations] = useState<Conversation[]>([]);
+  const [localDataAccountId, setLocalDataAccountId] = useState<string | null>(null);
+  const [olderMessagesKey, setOlderMessagesKey] = useState("");
   const [olderMessages, setOlderMessages] = useState<Message[]>([]);
   const [hasOlderMessages, setHasOlderMessages] = useState(false);
   const [hasLoadedOlderPage, setHasLoadedOlderPage] = useState(false);
@@ -103,8 +105,15 @@ export default function MessagesPage() {
   const [loadMoreConversationsError, setLoadMoreConversationsError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const messageRequestId = useRef(0);
+  const conversationRequestId = useRef(0);
   const { toast } = useToast();
-  const { getToken } = useAuth();
+  const { getToken, userId } = useAuth();
+  const accountKey = userId ?? null;
+  const activeOlderMessagesKey = `${accountKey ?? "anonymous"}:${selectedPartner?.id ?? ""}`;
+  const activeExtraConversations = localDataAccountId === accountKey ? extraConversations : [];
+  const activeOlderMessages = olderMessagesKey === activeOlderMessagesKey ? olderMessages : [];
+  const canLoadMoreConversations = localDataAccountId === accountKey && hasMoreConversations;
+  const canLoadOlderMessages = localDataAccountId === accountKey && olderMessagesKey === activeOlderMessagesKey && hasOlderMessages;
 
   const { data: me } = useGetMe({ query: { queryKey: [] } });
   const myId = (me as any)?.id as number | undefined;
@@ -136,17 +145,35 @@ export default function MessagesPage() {
 
   const sendMessage = useSendMessage();
   const messageList = Array.from(
-    new Map([...olderMessages, ...(messages as Message[])].map((message) => [message.id, message])).values(),
+    new Map([...activeOlderMessages, ...(messages as Message[])].map((message) => [message.id, message])).values(),
   ).sort((a, b) => a.id - b.id);
 
   useEffect(() => {
     messageRequestId.current += 1;
+    setOlderMessagesKey(activeOlderMessagesKey);
     setOlderMessages([]);
     setHasOlderMessages(false);
     setHasLoadedOlderPage(false);
     setLoadingOlderMessages(false);
     setOlderMessagesError(null);
-  }, [selectedPartner?.id]);
+  }, [activeOlderMessagesKey]);
+
+  useEffect(() => {
+    conversationRequestId.current += 1;
+    messageRequestId.current += 1;
+    setLocalDataAccountId(accountKey);
+    setExtraConversations([]);
+    setOlderMessages([]);
+    setSelectedPartner(null);
+    setMessageText("");
+    setHasMoreConversations(false);
+    setHasOlderMessages(false);
+    setHasLoadedOlderPage(false);
+    setLoadingMoreConversations(false);
+    setLoadingOlderMessages(false);
+    setLoadMoreConversationsError(null);
+    setOlderMessagesError(null);
+  }, [accountKey]);
 
   useEffect(() => {
     if (!hasLoadedOlderPage) setHasOlderMessages((messages as Message[]).length === 50);
@@ -158,7 +185,7 @@ export default function MessagesPage() {
   }, [latestMessageId]);
 
   const loadOlderMessages = async () => {
-    if (!selectedPartner || loadingOlderMessages || !hasOlderMessages || messageList.length === 0) return;
+    if (!selectedPartner || !canLoadOlderMessages || loadingOlderMessages || messageList.length === 0) return;
     const before = messageList[0].id;
     setLoadingOlderMessages(true);
     setOlderMessagesError(null);
@@ -217,22 +244,23 @@ export default function MessagesPage() {
 
   const initialConversations = conversations as Conversation[];
   const convList = Array.from(
-    new Map([...extraConversations, ...initialConversations].map((conversation) => [conversation.partner.id, conversation])).values(),
+    new Map([...activeExtraConversations, ...initialConversations].map((conversation) => [conversation.partner.id, conversation])).values(),
   ).sort((a, b) => {
     const timeDifference = new Date(b.lastMessage.createdAt).getTime() - new Date(a.lastMessage.createdAt).getTime();
     return timeDifference || b.lastMessage.id - a.lastMessage.id;
   });
 
   useEffect(() => {
-    if (extraConversations.length === 0) setHasMoreConversations(initialConversations.length === 50);
-  }, [initialConversations.length, extraConversations.length]);
+    if (activeExtraConversations.length === 0) setHasMoreConversations(initialConversations.length === 50);
+  }, [initialConversations.length, activeExtraConversations.length]);
 
   const loadMoreConversations = async () => {
-    if (loadingMoreConversations || !hasMoreConversations || convList.length === 0) return;
+    if (localDataAccountId !== accountKey || loadingMoreConversations || !canLoadMoreConversations || convList.length === 0) return;
     const oldest = convList[convList.length - 1];
     const cursor = `${new Date(oldest.lastMessage.createdAt).toISOString()}~${oldest.lastMessage.id}`;
     setLoadingMoreConversations(true);
     setLoadMoreConversationsError(null);
+    const requestId = conversationRequestId.current;
     try {
       const token = await getToken();
       if (!token) throw new Error("Authentication required");
@@ -242,6 +270,7 @@ export default function MessagesPage() {
       );
       if (!response.ok) throw new Error(`Could not load conversations (HTTP ${response.status})`);
       const page = await response.json() as Conversation[];
+      if (conversationRequestId.current !== requestId) return;
       const nextCursor = response.headers.get("X-Next-Cursor");
       setExtraConversations((current) => {
         const byPartner = new Map(current.map((conversation) => [conversation.partner.id, conversation]));
@@ -250,9 +279,11 @@ export default function MessagesPage() {
       });
       setHasMoreConversations(Boolean(nextCursor));
     } catch (error) {
-      setLoadMoreConversationsError(error instanceof Error ? error.message : "Could not load more conversations.");
+      if (conversationRequestId.current === requestId) {
+        setLoadMoreConversationsError(error instanceof Error ? error.message : "Could not load more conversations.");
+      }
     } finally {
-      setLoadingMoreConversations(false);
+      if (conversationRequestId.current === requestId) setLoadingMoreConversations(false);
     }
   };
 
@@ -313,7 +344,7 @@ export default function MessagesPage() {
                   </button>
                 ))
               )}
-              {hasMoreConversations && (
+              {canLoadMoreConversations && (
                 <div className="p-3 space-y-2">
                   <Button variant="outline" className="w-full border-white/15" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations}>
                     {loadingMoreConversations ? "Loading…" : "Load more conversations"}
@@ -350,7 +381,7 @@ export default function MessagesPage() {
 
                 {/* Messages */}
                 <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                  {hasOlderMessages && !msgsLoading && (
+                  {canLoadOlderMessages && !msgsLoading && (
                     <div className="flex flex-col items-center gap-2 pb-2">
                       <Button variant="outline" size="sm" className="border-white/15" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages}>
                         {loadingOlderMessages ? "Loading older messages…" : "Load older messages"}
