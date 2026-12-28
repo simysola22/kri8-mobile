@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import express, { type Request, type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
 import { PgDialect, type SQL } from "drizzle-orm/pg-core";
-import { createIdeasRouter } from "../src/routes/ideas.js";
+import { createIdeasRouter, ideaSearchPattern } from "../src/routes/ideas.js";
 import { createSocialRouter, conversationListQuery, invalidPushTokenCleanupCondition, parseConversationCursor } from "../src/routes/social.js";
 import { requireAuth, notBlockedFromUserCondition, unregisterPushTokenSchema, usernameAvailabilityQuerySchema, parseUserSearchTerm, userSearchPattern } from "../src/routes/users.js";
 import internalRouter, { extractInternalSecret, expiredIdempotencyCleanupQuery, expiredReceiptCleanupQuery, invalidReceiptTokenCleanupQuery } from "../src/routes/internal.js";
@@ -294,6 +294,10 @@ test("invalid idea-list queries do not trigger automatic idea updates", async ()
   } finally {
     await server.close();
   }
+});
+
+test("idea search treats SQL LIKE metacharacters literally", () => {
+  assert.equal(ideaSearchPattern("50%_done"), "%50\\%\\_done%");
 });
 
 test("idea list exposes a stable continuation cursor for bounded pages", async () => {
