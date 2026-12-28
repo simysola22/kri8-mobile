@@ -438,6 +438,28 @@ test("push receipt processing rejects requests without the internal secret", asy
   }
 });
 
+test("idea creation rejects impossible calendar dates before writing", async () => {
+  let insertCalled = false;
+  const database = fakeSelectDatabase([], { onInsert: () => { insertCalled = true; } });
+  const server = await start(makeApp(createIdeasRouter({
+    database,
+    authenticate,
+    getUser: getTestUser,
+  })));
+
+  try {
+    const response = await fetch(`${server.url}/`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Invalid date", customDate: "2026-02-31" }),
+    });
+    assert.equal(response.status, 422);
+    assert.equal(insertCalled, false);
+  } finally {
+    await server.close();
+  }
+});
+
 test("idea creation replays the stored response for a matching idempotency key", async () => {
   const body = { title: "A reliable idea" };
   const requestHash = createHash("sha256").update(JSON.stringify(body)).digest("hex");
