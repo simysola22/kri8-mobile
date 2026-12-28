@@ -2,10 +2,10 @@
 -- schema inventory captured on 2026-12-28. Contains no production data.
 CREATE TABLE public.users (
   id serial PRIMARY KEY,
-  clerk_user_id text NOT NULL UNIQUE,
+  clerk_user_id text NOT NULL CONSTRAINT users_clerk_user_id_unique UNIQUE,
   email text NOT NULL,
   name text,
-  username text UNIQUE,
+  username text CONSTRAINT users_username_unique UNIQUE,
   bio text,
   avatar_url text,
   is_public boolean NOT NULL DEFAULT false,
@@ -46,8 +46,6 @@ CREATE TABLE public.messages (
   created_at timestamp NOT NULL DEFAULT now()
 );
 
-CREATE UNIQUE INDEX users_clerk_user_id_unique ON public.users (clerk_user_id);
-CREATE UNIQUE INDEX users_username_unique ON public.users (username);
 CREATE INDEX idx_ideas_user_created ON public.ideas (user_id, created_at);
 CREATE INDEX idx_ideas_user_used ON public.ideas (user_id, is_used);
 CREATE INDEX idx_ideas_parent ON public.ideas (parent_idea_id);
