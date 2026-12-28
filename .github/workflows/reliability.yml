@@ -229,3 +229,70 @@ jobs:
             await pool.end();
           }
           NODE
+      - name: Capture read-only staging schema inventory
+        working-directory: kri8-main/lib/db
+        run: |
+          node --input-type=module <<'NODE'
+          import pg from "pg";
+          import { writeFile } from "node:fs/promises";
+
+          const pool = new pg.Pool({
+            connectionString: process.env.STAGING_DATABASE_URL,
+            connectionTimeoutMillis: 10000,
+            max: 1,
+          });
+          try {
+            const [columns, indexes, constraints, sequences] = await Promise.all([
+              pool.query(`
+                SELECT table_name, ordinal_position, column_name, data_type,
+                       udt_name, is_nullable, column_default
+                FROM information_schema.columns
+                WHERE table_schema = 'public'
+                ORDER BY table_name, ordinal_position
+              `),
+              pool.query(`
+                SELECT tablename AS table_name, indexname AS index_name, indexdef
+                FROM pg_indexes
+                WHERE schemaname = 'public'
+                ORDER BY tablename, indexname
+              `),
+              pool.query(`
+                SELECT tc.table_name, tc.constraint_name, tc.constraint_type,
+                       pg_get_constraintdef(c.oid, true) AS definition
+                FROM information_schema.table_constraints tc
+                JOIN pg_constraint c
+                  ON c.conname = tc.constraint_name
+                JOIN pg_namespace n
+                  ON n.oid = c.connamespace AND n.nspname = tc.constraint_schema
+                WHERE tc.constraint_schema = 'public'
+                ORDER BY tc.table_name, tc.constraint_type, tc.constraint_name
+              `),
+              pool.query(`
+                SELECT sequence_name
+                FROM information_schema.sequences
+                WHERE sequence_schema = 'public'
+                ORDER BY sequence_name
+              `),
+            ]);
+            const inventory = {
+              generatedAt: new Date().toISOString(),
+              schema: "public",
+              columns: columns.rows,
+              indexes: indexes.rows,
+              constraints: constraints.rows,
+              sequences: sequences.rows.map((row) => row.sequence_name),
+            };
+            await writeFile("staging-schema-inventory.json", JSON.stringify(inventory, null, 2));
+            console.log(`Read-only schema inventory captured: ${columns.rows.length} columns, ${indexes.rows.length} indexes, ${constraints.rows.length} constraints, ${sequences.rows.length} sequences.`);
+            console.log("No application rows were queried or exported.");
+          } finally {
+            await pool.end();
+          }
+          NODE
+      - name: Upload staging schema inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: kri8-staging-schema-inventory
+          path: kri8-main/lib/db/staging-schema-inventory.json
+          if-no-files-found: error
+          retention-days: 7
