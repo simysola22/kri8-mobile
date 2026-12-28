@@ -170,9 +170,26 @@ paths:
           in: query
           schema:
             type: ["integer", "null"]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+        - name: cursor
+          in: query
+          description: Return ideas with IDs lower than this cursor.
+          schema:
+            type: integer
+            minimum: 1
       responses:
         "200":
-          description: List of ideas
+          description: List of ideas; the next page cursor is returned in X-Next-Cursor when more results exist.
+          headers:
+            X-Next-Cursor:
+              schema:
+                type: string
           content:
             application/json:
               schema:
