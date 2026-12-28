@@ -192,6 +192,32 @@ test("an owner check also protects idea updates from cross-user writes", async (
   }
 });
 
+test("recursive idea deletion has a cycle guard for corrupted legacy branches", async () => {
+  let deleteQuery: SQL | undefined;
+  const database = fakeSelectDatabase([[{ id: 77, parentIdeaId: null }]], {
+    onExecute: (query) => {
+      deleteQuery = query;
+      return { rows: [] };
+    },
+  });
+  const server = await start(makeApp(createIdeasRouter({
+    database,
+    authenticate,
+    getUser: getTestUser,
+  })));
+
+  try {
+    const response = await fetch(`${server.url}/77`, { method: "DELETE" });
+    assert.equal(response.status, 204);
+    assert.ok(deleteQuery);
+    const query = querySql(deleteQuery);
+    assert.match(query.sql, /WITH RECURSIVE to_delete/);
+    assert.match(query.sql, /NOT i\.id = ANY\(td\.traversal_path\)/);
+  } finally {
+    await server.close();
+  }
+});
+
 test("cross-user idea deletion never reaches the recursive delete", async () => {
   let deleteCalled = false;
   const database = fakeSelectDatabase([[]], {
