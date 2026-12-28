@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import express from "express";
+import { PgDialect } from "drizzle-orm/pg-core";
 import type { AddressInfo } from "node:net";
 import {
   createPublicProfileRouter,
+  publicProfileVisibilityCondition,
   type PublicProfileRepository,
 } from "../src/routes/profile.js";
 
@@ -63,6 +65,14 @@ after(async () => {
   await new Promise<void>((resolve, reject) =>
     server.close((error) => error ? reject(error) : resolve()),
   );
+});
+
+test("public profile idea reads enforce current profile visibility in SQL", () => {
+  const query = new PgDialect().sqlToQuery(publicProfileVisibilityCondition());
+  assert.match(query.sql, /"users"\."id"/);
+  assert.match(query.sql, /"ideas"\."user_id"/);
+  assert.match(query.sql, /"users"\."is_public"/);
+  assert.ok(query.params.includes(true));
 });
 
 test("public profile and ideas are available without authentication and expose only public DTO fields", async () => {
