@@ -80,7 +80,6 @@ const AUTO_MARK_INTERVAL_MS = 60_000; // run at most once per minute per user
 async function autoMarkUsed(userId: number, database: typeof db = db) {
   const last = autoMarkCooldown.get(userId) ?? 0;
   if (Date.now() - last < AUTO_MARK_INTERVAL_MS) return;
-  autoMarkCooldown.set(userId, Date.now());
 
   const today = new Date().toISOString().split("T")[0];
   await database
@@ -94,6 +93,9 @@ async function autoMarkUsed(userId: number, database: typeof db = db) {
         lte(ideasTable.customDate, today),
       ),
     );
+  // Record the cooldown only after a successful DB write, so transient DB
+  // failures do not suppress the next retry for a full minute.
+  autoMarkCooldown.set(userId, Date.now());
 }
 
 // Validation schemas
