@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { PgDialect, type SQL } from "drizzle-orm/pg-core";
 import { createIdeasRouter } from "../src/routes/ideas.js";
 import { createSocialRouter } from "../src/routes/social.js";
+import { requireAuth } from "../src/routes/users.js";
 import internalRouter, { extractInternalSecret } from "../src/routes/internal.js";
 import type { db } from "@workspace/db";
 
@@ -98,6 +99,20 @@ function fakeSelectDatabase(
 }
 
 const getTestUser = async () => ({ id: 42 }) as Awaited<ReturnType<typeof import("../src/routes/users.js").getOrCreateUser>>;
+
+test("protected API routes reject requests without a Clerk identity", async () => {
+  const router = express.Router();
+  router.get("/protected", requireAuth, (_req, res) => res.json({ ok: true }));
+  const server = await start(makeApp(router));
+
+  try {
+    const response = await fetch(`${server.url}/protected`);
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: "Unauthorized" });
+  } finally {
+    await server.close();
+  }
+});
 
 test("invalid idea-list queries do not trigger automatic idea updates", async () => {
   let updateCalled = false;
