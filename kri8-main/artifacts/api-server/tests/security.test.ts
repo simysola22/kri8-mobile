@@ -209,7 +209,7 @@ test("friend and block list endpoints return stable continuation cursors", async
 
   try {
     const response = await fetch(`${blockServer.url}/blocks?limit=1&cursor=10`);
-    assert.equal(response.status, 200, await response.text());
+    assert.equal(response.status, 200);
     assert.equal(response.headers.get("x-next-cursor"), "9");
     const body = await response.json() as Array<{ id: number }>;
     assert.deepEqual(body.map((user) => user.id), [99]);
