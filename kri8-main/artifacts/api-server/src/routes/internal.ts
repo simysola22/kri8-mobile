@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { timingSafeEqual } from "node:crypto";
-import { db, pushReceiptsTable, pushTokensTable, idempotencyKeysTable } from "@workspace/db";
+import { db, pushReceiptsTable, idempotencyKeysTable } from "@workspace/db";
 import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 
 const router = Router();
