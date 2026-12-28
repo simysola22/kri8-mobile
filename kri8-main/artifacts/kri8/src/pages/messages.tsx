@@ -120,7 +120,7 @@ export default function MessagesPage() {
 
   const { data: conversations = [], isLoading: convsLoading } = useListConversations({
     query: {
-      queryKey: getListConversationsQueryKey(),
+      queryKey: [...getListConversationsQueryKey(), userId ?? "anonymous"],
       // Keep a slow background refetch for conversations list only (not messages)
       refetchInterval: 30_000,
     },
@@ -132,7 +132,7 @@ export default function MessagesPage() {
     {
       query: {
         enabled: !!selectedPartner,
-        queryKey: selectedPartner ? getGetMessagesQueryKey(selectedPartner.id, {}) : [],
+        queryKey: selectedPartner ? [...getGetMessagesQueryKey(selectedPartner.id, {}), userId ?? "anonymous"] : [],
         // SSE handles live updates; only refetch on window focus as a fallback
         refetchOnWindowFocus: true,
         staleTime: 60_000,
