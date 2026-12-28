@@ -41,10 +41,15 @@ export function setup() {
   if (!tokens || typeof tokens.length !== "number" || tokens.length < targetVUs) {
     fail("KRI8_TEST_TOKENS_FILE must contain at least one unique test-user token per target VU");
   }
+  const uniqueTokens = new Set();
   for (let index = 0; index < targetVUs; index += 1) {
     if (typeof tokens[index] !== "string" || tokens[index].length < 20) {
       fail("Every test-user token must be a non-empty Clerk session token");
     }
+    if (uniqueTokens.has(tokens[index])) {
+      fail("Each VU must use a distinct Clerk session token; repeated tokens would distort per-account rate limits");
+    }
+    uniqueTokens.add(tokens[index]);
   }
   return {};
 }
