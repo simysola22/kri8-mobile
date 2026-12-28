@@ -55,12 +55,30 @@ async function apiFetch<T>(
   return res.json() as Promise<T>;
 }
 
+
+async function apiFetchPage<T>(
+  path: string,
+  getToken: () => Promise<string | null | undefined>,
+): Promise<{ items: T[]; nextCursor: number | null }> {
+  const token = await getToken();
+  if (!token) throw new Error(`Authentication required: ${path}`);
+  const response = await fetch(`${BASE}/api${path}`, {
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+  });
+  if (!response.ok) throw new Error(`API error ${response.status}: ${path}`);
+  const items = await response.json() as T[];
+  const rawCursor = response.headers.get('X-Next-Cursor');
+  const nextCursor = rawCursor && /^[1-9]\\d*$/.test(rawCursor) ? Number(rawCursor) : null;
+  return { items, nextCursor: nextCursor !== null && Number.isSafeInteger(nextCursor) ? nextCursor : null };
+}
+
 // ── Query keys ────────────────────────────────────────────────
 export const ideaKeys = {
   all: (accountId?: string | null) => ['ideas', accountId] as const,
   listPrefix: (accountId?: string | null) => ['ideas', accountId, 'list'] as const,
   list: (filters?: Record<string, unknown>, accountId?: string | null) => ['ideas', accountId, 'list', filters] as const,
   detail: (id: number, accountId?: string | null) => ['ideas', accountId, 'detail', id] as const,
+  branches: (id: number, accountId?: string | null) => ['ideas', accountId, 'branches', id] as const,
   stats: (accountId?: string | null) => ['ideas', accountId, 'stats'] as const,
   recentPrefix: (accountId?: string | null) => ['ideas', accountId, 'recent'] as const,
   recent: (limit?: number, accountId?: string | null) => ['ideas', accountId, 'recent', limit] as const,
@@ -118,6 +136,22 @@ export function useIdeaDetail(id: number) {
   return useQuery({
     queryKey: ideaKeys.detail(id, accountId),
     queryFn: () => apiFetch<IdeaDetail>(`/ideas/${id}`, getToken),
+  });
+}
+
+export function useIdeaBranches(id: number) {
+  const { getToken, userId: accountId } = useAuth();
+  return useInfiniteQuery({
+    queryKey: ideaKeys.branches(id, accountId),
+    initialPageParam: undefined as number | undefined,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({ limit: '50' });
+      if (pageParam !== undefined) params.set('cursor', String(pageParam));
+      return apiFetchPage<Idea>(`/ideas/${id}/branches?${params.toString()}`, getToken);
+    },
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    enabled: Number.isSafeInteger(id) && id > 0,
+    staleTime: 30_000,
   });
 }
 
