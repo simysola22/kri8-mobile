@@ -591,6 +591,33 @@ test("a branch cannot be created under another user's idea", async () => {
   }
 });
 
+test("SSE connections are capped per account and released when clients disconnect", async () => {
+  const rows: unknown[][] = [];
+  for (let i = 0; i < 6; i++) {
+    rows.push([{ id: 42, clerkUserId: testClerkId, isPublic: true }]);
+    rows.push([]);
+    rows.push([{ id: 1 }]);
+  }
+  const database = fakeSelectDatabase(rows);
+  const server = await start(makeApp(createSocialRouter({ database, authenticate })));
+  const streams: Response[] = [];
+
+  try {
+    for (let i = 0; i < 5; i++) {
+      const response = await fetch(`${server.url}/messages/13/stream`);
+      assert.equal(response.status, 200);
+      streams.push(response);
+    }
+    const rejected = await fetch(`${server.url}/messages/13/stream`);
+    assert.equal(rejected.status, 429);
+    assert.equal(rejected.headers.get("retry-after"), "60");
+    assert.deepEqual(await rejected.json(), { error: "Too many active message streams" });
+  } finally {
+    await Promise.all(streams.map((response) => response.body?.cancel()));
+    await server.close();
+  }
+});
+
 test("messages cannot be read or sent without an accepted friendship", async () => {
   let insertCalled = false;
   let authCalls = 0;
