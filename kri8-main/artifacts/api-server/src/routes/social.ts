@@ -112,7 +112,9 @@ export function conversationListQuery(userId: number, limit = 51, cursor?: Conve
       AND receiver_id = ${userId}
       AND is_read = false
   ) unread ON TRUE
-  ORDER BY latest.created_at DESC, latest.id DESC`;
+  ${cursorClause}
+  ORDER BY latest.created_at DESC, latest.id DESC
+  LIMIT ${limit}`;
 }
 
 export function invalidPushTokenCleanupCondition(userId: number, tokens: string[]) {
