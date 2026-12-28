@@ -262,6 +262,26 @@ test("invalid idea-list queries do not trigger automatic idea updates", async ()
   }
 });
 
+test("calendar rejects array-shaped, impossible and zero-year month parameters", async () => {
+  let queryCalled = false;
+  const database = fakeSelectDatabase([], { onWhere: () => { queryCalled = true; } });
+  const server = await start(makeApp(createIdeasRouter({
+    database,
+    authenticate,
+    getUser: getTestUser,
+  })));
+
+  try {
+    for (const query of ["month[]=2026-01", "month=0000-01", "month=2026-13"]) {
+      const response = await fetch(`${server.url}/calendar?${query}`);
+      assert.equal(response.status, 400, `Expected ${query} to be rejected`);
+    }
+    assert.equal(queryCalled, false);
+  } finally {
+    await server.close();
+  }
+});
+
 test("cross-user idea reads are rejected and the SQL ownership condition is present", async () => {
   let where: SQL | undefined;
   const database = fakeSelectDatabase([[]], {
