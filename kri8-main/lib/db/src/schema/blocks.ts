@@ -10,5 +10,7 @@ export const blocksTable = pgTable("user_blocks", {
 }, (table) => [
   uniqueIndex("user_blocks_pair_unique").on(table.blockerId, table.blockedId),
   index("user_blocks_blocked_idx").on(table.blockedId),
+  // Supports blocker-scoped list pagination by descending block ID.
+  index("user_blocks_blocker_id_idx").on(table.blockerId, table.id),
   check("user_blocks_no_self", sql`${table.blockerId} <> ${table.blockedId}`),
 ]);
