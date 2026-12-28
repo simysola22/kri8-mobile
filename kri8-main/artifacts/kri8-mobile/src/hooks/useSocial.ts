@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@clerk/expo';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Conversation, FriendsList, FriendRequest, Message, UserPublic } from '@/types';
@@ -42,6 +42,32 @@ async function apiFetch<T>(
   return body as T;
 }
 
+async function apiFetchPage<T>(
+  path: string,
+  getToken: () => Promise<string | null>,
+): Promise<{ data: T; nextCursor: string | null }> {
+  const token = await getToken();
+  if (!token) throw new Error('Authentication required');
+  const res = await fetch(`${BASE}/api${path}`, {
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+  });
+  const text = await res.text();
+  let body: unknown = null;
+  try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+  if (!res.ok) {
+    const message = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string'
+      ? body.error : `API error ${res.status}`;
+    throw new Error(message);
+  }
+  const headerCursor = res.headers.get('X-Next-Cursor');
+  const bodyCursor = body && typeof body === 'object' && 'nextCursor' in body
+    ? (body as { nextCursor?: unknown }).nextCursor : null;
+  const nextCursor = typeof headerCursor === 'string' && headerCursor.length > 0
+    ? headerCursor
+    : typeof bodyCursor === 'number' || typeof bodyCursor === 'string' ? String(bodyCursor) : null;
+  return { data: body as T, nextCursor };
+}
+
 function extractArray<T>(value: unknown, key: string): T[] {
   if (Array.isArray(value)) return value as T[];
   if (!value || typeof value !== 'object') return [];
@@ -63,10 +89,21 @@ export const socialKeys = {
 
 export function useFriends() {
   const { getToken, userId: accountId } = useAuth();
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: ['social', accountId, 'friends'],
-    queryFn: () => apiFetch<FriendsList>('/social/friends', getToken),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => apiFetchPage<FriendsList & { nextCursor?: number | null }>(
+      `/social/friends?limit=50${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ''}`, getToken,
+    ),
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
+  const pages = query.data?.pages.map((page) => page.data) ?? [];
+  const data: FriendsList = {
+    friends: pages.flatMap((page) => page.friends ?? []),
+    pendingReceived: pages.flatMap((page) => page.pendingReceived ?? []),
+    pendingSent: pages.flatMap((page) => page.pendingSent ?? []),
+  };
+  return { ...query, data };
 }
 
 export function useSearchUsers(query: string) {
@@ -123,10 +160,15 @@ export function useRemoveFriend() {
 
 export function useBlockedUsers() {
   const { getToken, userId: accountId } = useAuth();
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: ['social', accountId, 'blocked'],
-    queryFn: () => apiFetch<UserPublic[]>('/social/blocks', getToken),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => apiFetchPage<UserPublic[]>(
+      `/social/blocks?limit=50${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ''}`, getToken,
+    ),
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
+  return { ...query, data: query.data?.pages.flatMap((page) => page.data) ?? [] };
 }
 
 export function useBlockUser() {
@@ -295,10 +337,15 @@ export function useSendMessage() {
 
 export function useConversations() {
   const { getToken, userId: accountId } = useAuth();
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: ['social', accountId, 'conversations'],
-    queryFn: () => apiFetch<Conversation[]>('/social/conversations', getToken),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => apiFetchPage<Conversation[]>(
+      `/social/conversations?limit=50${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ''}`, getToken,
+    ),
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     refetchInterval: 30000,
     refetchIntervalInBackground: false,
   });
+  return { ...query, data: query.data?.pages.flatMap((page) => page.data) ?? [] };
 }
