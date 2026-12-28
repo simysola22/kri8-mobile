@@ -29,6 +29,13 @@ export function notBlockedFromUserCondition(userId: number) {
   )`;
 }
 
+const MAX_PUSH_TOKENS_PER_USER = 10;
+
+/** Bound device-token fan-out so one account cannot grow unbounded push work. */
+export function pushTokenCapacityQuery(userId: number) {
+  return sql`SELECT id FROM push_tokens WHERE user_id = ${userId} LIMIT ${MAX_PUSH_TOKENS_PER_USER}`;
+}
+
 export const usernameAvailabilityQuerySchema = z.object({
   username: z.string().trim().min(1).max(30),
 }).strict();
@@ -282,15 +289,36 @@ router.post("/me/push-token", requireAuth, validateBody(pushTokenSchema), async 
       (sessionClaims?.name as string) || undefined,
     );
     const { token, platform } = req.body as { token: string; platform: string };
-    await db.insert(pushTokensTable).values({
-      userId: user.id,
-      token,
-      platform,
-      updatedAt: new Date(),
-    }).onConflictDoUpdate({
-      target: pushTokensTable.token,
-      set: { userId: user.id, platform, updatedAt: new Date() },
+    const registered = await db.transaction(async (tx) => {
+      // Serialize registrations for this account so concurrent devices cannot
+      // bypass the per-account cap.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`push-token-registration:${user.id}`}))`);
+      const existing = await tx.select({ id: pushTokensTable.id }).from(pushTokensTable).where(and(
+        eq(pushTokensTable.userId, user.id),
+        eq(pushTokensTable.token, token),
+      )).limit(1);
+      if (!existing.length) {
+        const current = await tx.execute(pushTokenCapacityQuery(user.id));
+        if (current.rows.length >= MAX_PUSH_TOKENS_PER_USER) return false;
+      }
+      await tx.insert(pushTokensTable).values({
+        userId: user.id,
+        token,
+        platform,
+        updatedAt: new Date(),
+      }).onConflictDoUpdate({
+        target: pushTokensTable.token,
+        set: { userId: user.id, platform, updatedAt: new Date() },
+      });
+      return true;
     });
+    if (!registered) {
+      res.status(409).json({
+        error: `A maximum of ${MAX_PUSH_TOKENS_PER_USER} devices can be registered per account`,
+        code: "PUSH_TOKEN_LIMIT_REACHED",
+      });
+      return;
+    }
     res.status(204).send();
   } catch (err) {
     req.log.error({ err }, "Failed to register push token");
