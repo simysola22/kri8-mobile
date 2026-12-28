@@ -20,7 +20,7 @@ function makeApp(router: express.Router) {
   const app = express();
   app.use(express.json());
   app.use((req: Request & { log?: { error: () => void } }, _res, next) => {
-    req.log = { error: () => undefined };
+    req.log = { error: () => undefined, warn: () => undefined };
     next();
   });
   app.use(router);
@@ -117,6 +117,33 @@ test("protected API routes reject requests without a Clerk identity", async () =
     const response = await fetch(`${server.url}/protected`);
     assert.equal(response.status, 401);
     assert.deepEqual(await response.json(), { error: "Unauthorized" });
+  } finally {
+    await server.close();
+  }
+});
+
+test("scheduled idea auto-mark retries after a transient database failure", async () => {
+  let updateAttempts = 0;
+  const database = fakeSelectDatabase([[], []], {
+    onUpdate: () => {
+      updateAttempts += 1;
+      if (updateAttempts === 1) throw new Error("temporary database failure");
+    },
+  });
+  const server = await start(makeApp(createIdeasRouter({
+    database,
+    authenticate,
+    getUser: getTestUser,
+  })));
+
+  try {
+    const first = await fetch(`${server.url}/`);
+    assert.equal(first.status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const second = await fetch(`${server.url}/`);
+    assert.equal(second.status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(updateAttempts, 2);
   } finally {
     await server.close();
   }
