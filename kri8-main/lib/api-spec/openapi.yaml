@@ -1044,7 +1044,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/FriendRequest"
-      required: [friends, pendingReceived, pendingSent]
+        nextCursor:
+          type: integer
+          nullable: true
+          description: Cursor for the next page of relationship rows, or null when complete.
+      required: [friends, pendingReceived, pendingSent, nextCursor]
 
     FriendRequestResponse:
       type: object
