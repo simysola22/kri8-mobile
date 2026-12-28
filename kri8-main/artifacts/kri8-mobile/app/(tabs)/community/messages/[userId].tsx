@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import {
   Alert,
   View,
@@ -44,7 +44,7 @@ export default function MessagesScreen() {
   } = useMessages(recipientId);
   const sendMessage = useSendMessage();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     // A routed conversation can be reused for a different recipient; never
     // carry an unsent message draft across that boundary.
     setContent('');
