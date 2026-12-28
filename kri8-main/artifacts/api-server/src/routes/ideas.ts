@@ -28,51 +28,6 @@ function serializeIdea(idea: typeof ideasTable.$inferSelect) {
   };
 }
 
-// Replace N+1 recursive fetch with a single recursive CTE
-async function getBranchesFlat(
-  ideaId: number,
-  userId: number,
-  database: typeof db = db,
-): Promise<ReturnType<typeof serializeIdea>[]> {
-  const result = await database.execute(sql`
-    WITH RECURSIVE branch_tree AS (
-      SELECT i.*, ARRAY[i.id] AS traversal_path
-      FROM ideas i
-      WHERE i.parent_idea_id = ${ideaId}
-        AND i.user_id = ${userId}
-        AND i.id <> ${ideaId}
-      UNION ALL
-      SELECT i.*, bt.traversal_path || i.id
-      FROM ideas i
-      INNER JOIN branch_tree bt ON i.parent_idea_id = bt.id
-      WHERE i.user_id = ${userId}
-        AND i.id <> ${ideaId}
-        AND NOT i.id = ANY(bt.traversal_path)
-    )
-    SELECT * FROM branch_tree ORDER BY created_at ASC
-  `);
-  return result.rows
-    .filter((row: any) => Number(row.user_id) === userId)
-    .map((row: any) => ({
-    id: row.id,
-    userId: row.user_id,
-    title: row.title,
-    insight: row.insight ?? null,
-    origin: row.origin ?? null,
-    notes: row.notes ?? null,
-    videoEditingNotes: row.video_editing_notes ?? null,
-    createdDate: row.created_date,
-    usedDate: row.used_date ?? null,
-    customDate: row.custom_date ?? null,
-    isUsed: row.is_used,
-    parentIdeaId: row.parent_idea_id ?? null,
-    branchCount: row.branch_count ?? 0,
-    isProfileVisible: row.is_profile_visible ?? false,
-    createdAt: new Date(row.created_at).toISOString(),
-    updatedAt: new Date(row.updated_at).toISOString(),
-    }));
-}
-
 // Per-user autoMarkUsed cooldown (in-memory, resets on server restart)
 const autoMarkCooldown = new Map<number, number>();
 const AUTO_MARK_INTERVAL_MS = 60_000; // run at most once per minute per user
@@ -436,9 +391,10 @@ router.get("/:id", authenticate, async (req: any, res): Promise<void> => {
     }
 
     const idea = ideas[0];
-    const branches = await getBranchesFlat(idea.id, user.id, database);
-
-    res.json({ ...serializeIdea(idea), branches });
+    // Branches are loaded separately, one direct-child page at a time. Returning
+    // the full recursive tree here made a single idea read proportional to the
+    // entire subtree and could overwhelm clients with deeply nested content.
+    res.json({ ...serializeIdea(idea), branches: [] });
   } catch (err) {
     req.log.error({ err }, "Failed to get idea");
     res.status(500).json({ error: "Internal server error" });
@@ -547,7 +503,7 @@ router.delete("/:id", authenticate, async (req: any, res): Promise<void> => {
   }
 });
 
-// GET /api/ideas/:id/branches — ownership check required before listing branches
+// GET /api/ideas/:id/branches — bounded direct-child page; nested children load on their own detail route.
 router.get("/:id/branches", authenticate, async (req: any, res): Promise<void> => {
   try {
     const clerkUserId = req.clerkUserId as string;
@@ -556,21 +512,46 @@ router.get("/:id/branches", authenticate, async (req: any, res): Promise<void> =
     const id = parsePositiveId(req.params.id);
     if (id === null) { res.status(400).json({ error: "Invalid idea id" }); return; }
 
-    // Verify the root idea belongs to the authenticated user
+    const limit = req.query.limit === undefined ? 50 : parsePositiveId(req.query.limit);
+    const cursor = req.query.cursor === undefined ? undefined : parsePositiveId(req.query.cursor);
+    if (
+      limit === null || limit > 100 ||
+      (req.query.cursor !== undefined && cursor === null) ||
+      Array.isArray(req.query.limit) || Array.isArray(req.query.cursor)
+    ) {
+      res.status(400).json({ error: "Invalid pagination parameters" });
+      return;
+    }
+
+    // Verify the parent belongs to this user before reading its children.
     const root = await database
       .select({ id: ideasTable.id })
       .from(ideasTable)
       .where(and(eq(ideasTable.id, id), eq(ideasTable.userId, user.id)))
       .limit(1);
-
     if (!root.length) {
-      res.status(404).json({ error: "Idea not found" }); return;
+      res.status(404).json({ error: "Idea not found" });
+      return;
     }
 
-    const branches = await getBranchesFlat(id, user.id, database);
-    res.json(branches);
+    const conditions = [
+      eq(ideasTable.parentIdeaId, id),
+      eq(ideasTable.userId, user.id),
+      ...(cursor === undefined || cursor === null ? [] : [lt(ideasTable.id, cursor)]),
+    ];
+    const pageRows = await database
+      .select()
+      .from(ideasTable)
+      .where(and(...conditions))
+      .orderBy(desc(ideasTable.id))
+      .limit(limit + 1);
+    const hasMore = pageRows.length > limit;
+    const page = pageRows.slice(0, limit);
+    const nextCursor = hasMore ? page[page.length - 1]?.id ?? null : null;
+    res.setHeader("X-Next-Cursor", nextCursor === null ? "" : String(nextCursor));
+    res.json(page.map(serializeIdea));
   } catch (err) {
-    req.log.error({ err }, "Failed to list branches");
+    req.log.error({ err }, "Failed to list idea branches");
     res.status(500).json({ error: "Internal server error" });
   }
 });
