@@ -38,7 +38,7 @@ export function publicProfileVisibilityCondition() {
   return and(
     eq(usersTable.id, ideasTable.userId),
     eq(usersTable.isPublic, true),
-  );
+  )!;
 }
 
 const DEFAULT_LIMIT = 20;
