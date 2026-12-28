@@ -101,7 +101,7 @@ async function autoMarkUsed(userId: number, database: typeof db = db) {
 // Date-only values are persisted as YYYY-MM-DD. Regex validation alone
 // accepts impossible dates (for example 2026-02-31), which then disappear or
 // shift unexpectedly in calendar views.
-const dateOnlySchema = z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).refine((value) => {
+const dateOnlySchema = dateOnlySchema.refine((value) => {
   const parsed = new Date(`${value}T00:00:00.000Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }, "Date must be a real calendar date");
@@ -113,7 +113,7 @@ const createIdeaSchema = z.object({
   origin: z.string().max(500).optional(),
   notes: z.string().max(10000).optional(),
   videoEditingNotes: z.string().max(10000).optional(),
-  customDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  customDate: dateOnlySchema.optional(),
   isProfileVisible: z.boolean().optional(),
 }).strict();
 
@@ -123,8 +123,8 @@ const updateIdeaSchema = z.object({
   origin: z.string().max(500).nullable().optional(),
   notes: z.string().max(10000).nullable().optional(),
   videoEditingNotes: z.string().max(10000).nullable().optional(),
-  customDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  usedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  customDate: dateOnlySchema.nullable().optional(),
+  usedDate: dateOnlySchema.nullable().optional(),
   isUsed: z.boolean().optional(),
   isProfileVisible: z.boolean().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "At least one field is required");
@@ -137,7 +137,7 @@ const createBranchSchema = z.object({
 }).strict();
 
 const markUsedSchema = z.object({
-  usedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  usedDate: dateOnlySchema.optional(),
 }).strict();
 
 function parsePositiveId(value: unknown): number | null {
