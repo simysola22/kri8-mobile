@@ -351,31 +351,17 @@ test("cross-user idea reads are rejected and the SQL ownership condition is pres
   }
 });
 
-test("branch reads exclude rows owned by another user, including recursive branches", async () => {
-  let branchQuery: SQL | undefined;
-  const database = fakeSelectDatabase([[{ id: 77 }]], {
-    onExecute: (query) => {
-      branchQuery = query;
-      return {
-        rows: [
-          {
-            id: 78, user_id: 42, title: "Owned branch", insight: null, origin: null,
-            notes: "private", video_editing_notes: null, created_date: "2025-01-01",
-            used_date: null, custom_date: null, is_used: false, parent_idea_id: 77,
-            branch_count: 0, created_at: new Date("2025-01-01T00:00:00.000Z"),
-            updated_at: new Date("2025-01-01T00:00:00.000Z"),
-          },
-          {
-            id: 79, user_id: 13, title: "Foreign branch", insight: "must not leak",
-            origin: null, notes: "foreign", video_editing_notes: null,
-            created_date: "2025-01-01", used_date: null, custom_date: null,
-            is_used: false, parent_idea_id: 78, branch_count: 0,
-            created_at: new Date("2025-01-01T00:00:00.000Z"),
-            updated_at: new Date("2025-01-01T00:00:00.000Z"),
-          },
-        ],
-      };
-    },
+test("branch pages return bounded direct children scoped to the current owner", async () => {
+  const branchConditions: SQL[] = [];
+  const makeBranch = (id: number) => ({
+    id, userId: 42, title: `Owned branch ${id}`, insight: null, origin: null,
+    notes: null, videoEditingNotes: null, createdDate: "2025-01-01", usedDate: null,
+    customDate: null, isUsed: false, parentIdeaId: 77, branchCount: 0,
+    isProfileVisible: false, createdAt: new Date("2025-01-01T00:00:00.000Z"),
+    updatedAt: new Date("2025-01-01T00:00:00.000Z"),
+  });
+  const database = fakeSelectDatabase([[{ id: 77 }], [makeBranch(78), makeBranch(77)]], {
+    onWhere: (condition) => branchConditions.push(condition),
   });
   const server = await start(makeApp(createIdeasRouter({
     database,
@@ -384,16 +370,21 @@ test("branch reads exclude rows owned by another user, including recursive branc
   })));
 
   try {
-    const response = await fetch(`${server.url}/77/branches`);
+    const response = await fetch(`${server.url}/77/branches?limit=1&cursor=80`);
     assert.equal(response.status, 200);
-    const branches = await response.json() as Array<{ id: number; userId: number }>;
+    const branches = await response.json() as Array<{ id: number; userId: number; parentIdeaId: number }>;
     assert.deepEqual(branches.map((branch) => branch.id), [78]);
     assert.equal(branches[0].userId, 42);
-    assert.ok(branchQuery);
-    const query = querySql(branchQuery);
-    assert.equal((query.sql.match(/user_id/g) ?? []).length, 2);
-    assert.match(query.sql, /NOT i\.id = ANY\(bt\.traversal_path\)/);
-    assert.deepEqual(query.params, [77, 42, 77, 42, 77]);
+    assert.equal(branches[0].parentIdeaId, 77);
+    assert.equal(response.headers.get("x-next-cursor"), "78");
+    assert.equal(branchConditions.length, 2);
+    const query = querySql(branchConditions[1]);
+    assert.match(query.sql, /parent_idea_id/);
+    assert.match(query.sql, /user_id/);
+    assert.match(query.sql, /id/);
+    assert.ok(query.params.includes(77));
+    assert.ok(query.params.includes(42));
+    assert.ok(query.params.includes(80));
   } finally {
     await server.close();
   }
