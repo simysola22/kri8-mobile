@@ -485,7 +485,7 @@ export function invalidPushTokenCleanupCondition(userId: number, tokens: string[
   return and(
     eq(pushTokensTable.userId, userId),
     inArray(pushTokensTable.token, tokens),
-  );
+  )!;
 }
 
 // Best-effort Expo push delivery. Messaging must still succeed if Expo is unavailable.
