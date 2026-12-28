@@ -53,6 +53,15 @@ function parsePositiveId(value: unknown): number | null {
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
+// Keep token cleanup tied to the account that received the failed ticket.
+// Expo responses can arrive after a device token has been reassigned.
+export function invalidPushTokenCleanupCondition(userId: number, tokens: string[]) {
+  return and(
+    eq(pushTokensTable.userId, userId),
+    inArray(pushTokensTable.token, tokens),
+  )!;
+}
+
 interface SocialRouterDependencies {
   database?: typeof db;
   authenticate?: RequestHandler;
@@ -478,15 +487,6 @@ router.post("/messages/:userId", authenticate, validateBody(sendMessageSchema), 
     res.status(500).json({ error: "Internal error" });
   }
 });
-
-// Keep token cleanup tied to the account that received the failed ticket.
-// Expo responses can arrive after a device token has been reassigned.
-export function invalidPushTokenCleanupCondition(userId: number, tokens: string[]) {
-  return and(
-    eq(pushTokensTable.userId, userId),
-    inArray(pushTokensTable.token, tokens),
-  )!;
-}
 
 // Best-effort Expo push delivery. Messaging must still succeed if Expo is unavailable.
 async function sendExpoPush(userId: number, senderId: number, senderName: string, message: string, messageId: number, database: typeof db) {
