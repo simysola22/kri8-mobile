@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { PgDialect, type SQL } from "drizzle-orm/pg-core";
 import { createIdeasRouter, ideaSearchPattern } from "../src/routes/ideas.js";
 import { createSocialRouter, conversationListQuery, invalidPushTokenCleanupCondition, parseConversationCursor } from "../src/routes/social.js";
-import { requireAuth, notBlockedFromUserCondition, unregisterPushTokenSchema, usernameAvailabilityQuerySchema, parseUserSearchTerm, userSearchPattern } from "../src/routes/users.js";
+import { requireAuth, notBlockedFromUserCondition, unregisterPushTokenSchema, usernameAvailabilityQuerySchema, parseUserSearchTerm, userSearchPattern, pushTokenCapacityQuery } from "../src/routes/users.js";
 import internalRouter, { extractInternalSecret, expiredIdempotencyCleanupQuery, expiredReceiptCleanupQuery, invalidReceiptTokenCleanupQuery } from "../src/routes/internal.js";
 import type { db } from "@workspace/db";
 
@@ -118,6 +118,14 @@ test("username availability rejects missing, repeated and unexpected query field
   assert.equal(usernameAvailabilityQuerySchema.safeParse({}).success, false);
   assert.equal(usernameAvailabilityQuerySchema.safeParse({ username: ["creator_1", "creator_2"] }).success, false);
   assert.equal(usernameAvailabilityQuerySchema.safeParse({ username: "creator_1", userId: 99 }).success, false);
+});
+
+test("push-token capacity query is account-scoped and bounded", () => {
+  const query = querySql(pushTokenCapacityQuery(42));
+  assert.match(query.sql, /FROM push_tokens/);
+  assert.match(query.sql, /user_id = \\$1/);
+  assert.match(query.sql, /LIMIT \\$2/);
+  assert.deepEqual(query.params, [42, 10]);
 });
 
 test("push-token removal accepts an empty body but rejects malformed tokens and extra fields", () => {
