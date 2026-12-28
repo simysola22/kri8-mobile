@@ -211,6 +211,14 @@ jobs:
             const tables = await pool.query(
               "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY table_name"
             );
+            // Aggregate counts only; never read or export application content.
+            const rowCounts = {};
+            for (const table of ["users", "ideas", "friendships", "messages"]) {
+              const count = await pool.query(
+                `SELECT count(*)::bigint AS row_count FROM public.${table}`
+              );
+              rowCounts[table] = count.rows[0].row_count;
+            }
             const names = new Set(tables.rows.map((row) => row.table_name));
             const required = ["users", "ideas", "friendships", "messages"];
             const missing = required.filter((name) => !names.has(name));
@@ -220,6 +228,7 @@ jobs:
             console.log(`Schema: ${identity.rows[0].schema}`);
             console.log(`Tables discovered: ${tables.rows.length}`);
             console.log(`Tables: ${tables.rows.map((row) => row.table_name).join(", ") || "(none)"}`);
+            console.log(`Aggregate application row counts (no row data): ${JSON.stringify(rowCounts)}`);
 
             if (identity.rows[0].schema !== "public") {
               throw new Error("Expected the application schema to be public.");
