@@ -33,7 +33,7 @@ const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined) 
  *  we fetch a short-lived Clerk JWT and pass it as ?token= on the URL.
  *  The API server promotes that param to an Authorization header before Clerk
  *  middleware validates it, keeping auth fully standard on the backend. */
-function useMessageSSE(myId: number | undefined, partnerId: number | undefined) {
+function useMessageSSE(myId: number | undefined, partnerId: number | undefined, accountId: string | null | undefined) {
   const { getToken } = useAuth();
 
   useEffect(() => {
@@ -64,7 +64,7 @@ function useMessageSSE(myId: number | undefined, partnerId: number | undefined) 
         try {
           const msg: Message = JSON.parse(e.data);
           // Append the new message to the thread cache
-          const key = getGetMessagesQueryKey(activePartnerId, {});
+          const key = [...getGetMessagesQueryKey(activePartnerId, {}), accountId ?? "anonymous"];
           queryClient.setQueryData(key, (old: Message[] = []) => {
             if (old.some((m) => m.id === msg.id)) return old; // deduplicate
             return [...old, msg];
@@ -86,7 +86,7 @@ function useMessageSSE(myId: number | undefined, partnerId: number | undefined) 
       cancelled = true;
       es?.close();
     };
-  }, [myId, partnerId, getToken]);
+  }, [myId, partnerId, accountId, getToken]);
 }
 
 export default function MessagesPage() {
@@ -141,7 +141,7 @@ export default function MessagesPage() {
   );
 
   // SSE: push new messages into cache in real-time, no polling needed
-  useMessageSSE(myId, selectedPartner?.id);
+  useMessageSSE(myId, selectedPartner?.id, userId);
 
   const sendMessage = useSendMessage();
   const messageList = Array.from(
