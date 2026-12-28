@@ -54,7 +54,8 @@ Prioritize data safety, authentication, core creator workflows, and recoverabili
   - Completed in this pass: friend relationship and blocked-user endpoints enforce a 50-row default and 100-row maximum with stable row-ID cursors. The friends response includes `nextCursor`; the blocks response preserves its array body and returns `X-Next-Cursor`.
   - Completed in this pass: idea-list endpoint fetches one-row lookahead and exposes `X-Next-Cursor` while preserving its array response. Public profile lists and message history already use cursor pagination; recent ideas and user search are capped.
   - Client status: web Community and mobile Community now expose friend/request continuation. Mobile Community also paginates blocked accounts and conversation lists. Web Messages now paginates conversation lists and older message history; mobile message threads already support loading older messages. Cursor pages are merged by stable IDs, and refreshed conversation summaries take precedence over cached older-page copies.
-  - Remaining: branch-tree and calendar responses can still be large for unusually high-volume accounts. Do not add arbitrary caps that hide creator data. Design lazy direct-child branch loading and bounded calendar reads, then verify query plans and index use with staging `EXPLAIN (ANALYZE, BUFFERS)` evidence.
+  - Branch-tree response: resolved in this pass. Idea detail reads no longer recursively fetch the entire subtree. `GET /ideas/:id/branches` now returns only owner-scoped direct children with a 50-row default, 100-row maximum and stable ID cursor. Web and mobile detail screens load additional direct children on demand; opening a branch loads its own children. This keeps nested branch depth unlimited while bounding each request.
+  - Remaining: calendar responses are still unbounded within a month for unusually high-volume accounts. Design a visible page/window strategy without silently hiding scheduled or published ideas, then verify query plans and index use with staging `EXPLAIN (ANALYZE, BUFFERS)` evidence.
 - [ ] **Database query indexes require staging migration and query-plan verification.**
   - Added Drizzle schema indexes for idea ID pagination, public profile galleries, friend/block cursor lists, latest-message lookups and per-conversation unread counts.
   - These are schema definitions only. They are not live until a reviewed staging migration is generated/applied and verified. Do not treat schema declarations as evidence that production has the indexes.
@@ -85,7 +86,7 @@ Prioritize data safety, authentication, core creator workflows, and recoverabili
 
 1. Complete the actual-commit CI correction and establish a green run on this branch.
 2. Finish the route-by-route API audit and close high-risk validation/authorization gaps with tests.
-3. Design and document lazy branch loading and bounded calendar reads without truncating user data.
+3. Design and document bounded calendar reads without truncating user data.
 4. Establish a baseline-aware, reviewed staging migration and recovery plan.
 5. Verify runtime constraints and production configuration, including the push scheduler.
 6. Execute device, offline, messaging, privacy and push acceptance tests.
@@ -116,3 +117,5 @@ Kri8 is not release-ready until all P0 items and P1 items have evidence recorded
 
 
 - 2026-12-28: Extended cursor pagination through both clients. Mobile Community now loads friend/request, blocked-account and conversation pages; web Messages now loads additional conversation pages and older message history. Added identity/request-generation guards so a stale web history request cannot populate a different selected conversation, and refreshed conversation summaries override stale cached pages. Full CI is pending on candidate `972e9d2`.
+
+- 2026-12-28: Removed the unbounded recursive subtree fetch from idea detail. Branch listing now returns only direct children, owner-scoped and cursor-paginated (50 default / 100 max); nested branches load from their own detail routes. Added web and mobile load-more controls, mobile nested-branch navigation, OpenAPI pagination documentation and regression coverage for owner scope, page boundaries, cursors and malformed query arrays. Calendar month reads remain the outstanding large-response path. Current full CI is pending on the latest candidate.
