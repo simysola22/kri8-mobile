@@ -125,7 +125,7 @@ test("user search rejects non-string parameters and escapes LIKE metacharacters"
   assert.equal(parseUserSearchTerm(["one", "two"]), null);
   assert.equal(parseUserSearchTerm({ nested: "value" }), null);
   assert.equal(parseUserSearchTerm("x".repeat(61)), null);
-  assert.equal(userSearchPattern("a%b_c\\\\d"), "%a\\\\%b\\\\_c\\\\\\\\d%");
+  assert.equal(userSearchPattern("a%b_c\\d"), "%a\\%b\\_c\\\\d%");
 });
 
 test("user search excludes blocks in SQL without materializing a block list", () => {
