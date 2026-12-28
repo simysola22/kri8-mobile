@@ -324,7 +324,46 @@ test("calendar rejects array-shaped, impossible and zero-year month parameters",
       const response = await fetch(`${server.url}/calendar?${query}`);
       assert.equal(response.status, 400, `Expected ${query} to be rejected`);
     }
+    const invalidLimit = await fetch(`${server.url}/calendar?month=2026-01&limit=1&limit=2`);
+    assert.equal(invalidLimit.status, 400);
     assert.equal(queryCalled, false);
+  } finally {
+    await server.close();
+  }
+});
+
+test("calendar pages are bounded and use owner-scoped ID cursors", async () => {
+  let calendarCondition: SQL | undefined;
+  const makeIdea = (id: number) => ({
+    id, userId: 42, title: `Idea ${id}`, insight: null, origin: null,
+    notes: null, videoEditingNotes: null, createdDate: "2026-01-01", usedDate: null,
+    customDate: null, isUsed: false, parentIdeaId: null, branchCount: 0,
+    isProfileVisible: false, createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+  });
+  const database = fakeSelectDatabase([[makeIdea(78), makeIdea(77)]], {
+    onWhere: (condition) => { calendarCondition = condition; },
+  });
+  const server = await start(makeApp(createIdeasRouter({
+    database,
+    authenticate,
+    getUser: getTestUser,
+  })));
+
+  try {
+    const response = await fetch(`${server.url}/calendar?month=2026-01&limit=1&cursor=80`);
+    assert.equal(response.status, 200);
+    const ideas = await response.json() as Array<{ id: number }>;
+    assert.deepEqual(ideas.map((idea) => idea.id), [78]);
+    assert.equal(response.headers.get("x-next-cursor"), "78");
+    assert.ok(calendarCondition);
+    const query = querySql(calendarCondition);
+    assert.match(query.sql, /created_date/);
+    assert.match(query.sql, /used_date/);
+    assert.match(query.sql, /custom_date/);
+    assert.match(query.sql, /user_id/);
+    assert.ok(query.params.includes(42));
+    assert.ok(query.params.includes(80));
   } finally {
     await server.close();
   }
