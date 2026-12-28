@@ -73,7 +73,7 @@ export default function IdeaDetail() {
         for (const branch of page) byId.set(branch.id, branch);
         return [...byId.values()];
       });
-      setHasMoreBranches(page.length === 50);
+      setHasMoreBranches(Boolean(response.headers.get('X-Next-Cursor')));
     } catch (error) {
       setLoadMoreBranchesError(error instanceof Error ? error.message : "Could not load more branches.");
     } finally {
