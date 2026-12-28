@@ -41,6 +41,9 @@ export default function CommunityScreen() {
     error: friendsError,
     refetch,
     isRefetching,
+    hasNextPage: hasMoreFriends,
+    isFetchingNextPage: isLoadingMoreFriends,
+    fetchNextPage: loadMoreFriends,
   } = useFriends();
   const {
     data: conversations,
@@ -48,6 +51,9 @@ export default function CommunityScreen() {
     isError: isConversationsError,
     error: conversationsError,
     refetch: refetchConversations,
+    hasNextPage: hasMoreConversations,
+    isFetchingNextPage: isLoadingMoreConversations,
+    fetchNextPage: loadMoreConversations,
   } = useConversations();
   const [search, setSearch] = React.useState('');
   const {
@@ -62,7 +68,12 @@ export default function CommunityScreen() {
   const respond = useRespondToFriendRequest();
   const removeFriend = useRemoveFriend();
   const blockUser = useBlockUser();
-  const { data: blockedUsers = [] } = useBlockedUsers();
+  const {
+    data: blockedUsers = [],
+    hasNextPage: hasMoreBlockedUsers,
+    isFetchingNextPage: isLoadingMoreBlockedUsers,
+    fetchNextPage: loadMoreBlockedUsers,
+  } = useBlockedUsers();
   const unblockUser = useUnblockUser();
 
   const pendingRequests = friends?.pendingReceived ?? [];
@@ -240,6 +251,18 @@ export default function CommunityScreen() {
                 Your conversations will appear here.
               </Text>
             )}
+            {hasMoreConversations && (
+              <TouchableOpacity
+                onPress={() => void loadMoreConversations()}
+                disabled={isLoadingMoreConversations}
+                accessibilityRole="button"
+                style={[styles.loadMoreButton, { borderColor: theme.border }]}
+              >
+                <Text style={[styles.loadMoreText, { color: theme.accent }]}>
+                  {isLoadingMoreConversations ? 'Loading…' : 'Load more conversations'}
+                </Text>
+              </TouchableOpacity>
+            )}
 
             <Text style={[styles.sectionTitle, { color: theme.text }]}>
               Friends
@@ -254,6 +277,18 @@ export default function CommunityScreen() {
                   <Text style={[styles.retryText, { color: theme.accent }]}>Retry</Text>
                 </TouchableOpacity>
               </View>
+            )}
+            {hasMoreFriends && (
+              <TouchableOpacity
+                onPress={() => void loadMoreFriends()}
+                disabled={isLoadingMoreFriends}
+                accessibilityRole="button"
+                style={[styles.loadMoreButton, { borderColor: theme.border }]}
+              >
+                <Text style={[styles.loadMoreText, { color: theme.accent }]}>
+                  {isLoadingMoreFriends ? 'Loading…' : 'Load more friends and requests'}
+                </Text>
+              </TouchableOpacity>
             )}
           </>
         }
@@ -271,6 +306,18 @@ export default function CommunityScreen() {
                   })}
                 />
               ))}
+              {hasMoreBlockedUsers && (
+                <TouchableOpacity
+                  onPress={() => void loadMoreBlockedUsers()}
+                  disabled={isLoadingMoreBlockedUsers}
+                  accessibilityRole="button"
+                  style={[styles.loadMoreButton, { borderColor: theme.border }]}
+                >
+                  <Text style={[styles.loadMoreText, { color: theme.accent }]}>
+                    {isLoadingMoreBlockedUsers ? 'Loading…' : 'Load more blocked accounts'}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
           ) : null
         }
@@ -502,6 +549,8 @@ const styles = StyleSheet.create({
   },
   searchResults: { gap: 10 },
   helperText: { fontSize: 14, lineHeight: 20 },
+  loadMoreButton: { alignSelf: 'flex-start', borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, marginTop: 4 },
+  loadMoreText: { fontSize: 13, fontWeight: '700' },
   inlineError: { gap: 8, marginBottom: 4 },
   retryText: { fontSize: 14, fontWeight: '700' },
   section: { gap: 12, marginBottom: 12 },
