@@ -131,6 +131,9 @@ app.use(devAuthMiddleware);
 app.use("/api", globalLimiter);
 app.use("/api", writeLimiter);
 app.use("/api", router);
+app.use("/api", (_req, res) => {
+  res.status(404).json({ error: "API route not found" });
+});
 
 const clientDist = path.resolve(__dirname, "../../kri8/dist/public");
 app.use(express.static(clientDist));
