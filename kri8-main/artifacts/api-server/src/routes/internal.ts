@@ -158,8 +158,8 @@ router.post("/push-receipts/process", async (req, res): Promise<void> => {
     res.json({
       processed: completedIds.length,
       invalidTokensRemoved,
-      expiredReceiptsRemoved: expired.length,
-      expiredIdempotencyKeysRemoved: expiredIdempotencyKeys.length,
+      expiredReceiptsRemoved: expired.rows.length,
+      expiredIdempotencyKeysRemoved: expiredIdempotencyKeys.rows.length,
       waiting,
     });
   } catch (error) {
