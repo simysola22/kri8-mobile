@@ -150,6 +150,49 @@ test("friend and block list pagination rejects oversized and array-shaped parame
   }
 });
 
+test("friend and block list endpoints return stable continuation cursors", async () => {
+  const friendConditions: SQL[] = [];
+  const friendDatabase = fakeSelectDatabase([
+    [{ id: 42, clerkUserId: testClerkId, isPublic: true }],
+    [
+      { id: 49, requesterId: 42, addresseeId: 99, status: "accepted", createdAt: new Date(), updatedAt: new Date() },
+      { id: 48, requesterId: 42, addresseeId: 100, status: "accepted", createdAt: new Date(), updatedAt: new Date() },
+    ],
+    [{ id: 99, name: "Friend", username: "friend", bio: null, avatarUrl: null }],
+  ], { onWhere: (condition) => friendConditions.push(condition) });
+  const friendServer = await start(makeApp(createSocialRouter({ database: friendDatabase, authenticate })));
+
+  try {
+    const response = await fetch(`${friendServer.url}/friends?limit=1&cursor=50`);
+    assert.equal(response.status, 200, await response.text());
+    const body = await response.json() as { friends: Array<{ id: number }>; nextCursor: number | null };
+    assert.deepEqual(body.friends.map((user) => user.id), [99]);
+    assert.equal(body.nextCursor, 49);
+    assert.match(querySql(friendConditions[1]).sql, /"friendships"\."id" < \$\d+/);
+  } finally {
+    await friendServer.close();
+  }
+
+  const blockConditions: SQL[] = [];
+  const blockDatabase = fakeSelectDatabase([
+    [{ id: 42, clerkUserId: testClerkId, isPublic: true }],
+    [{ id: 9, blockedId: 99 }, { id: 8, blockedId: 100 }],
+    [{ id: 99, name: "Blocked", username: "blocked", bio: null, avatarUrl: null }],
+  ], { onWhere: (condition) => blockConditions.push(condition) });
+  const blockServer = await start(makeApp(createSocialRouter({ database: blockDatabase, authenticate })));
+
+  try {
+    const response = await fetch(`${blockServer.url}/blocks?limit=1&cursor=10`);
+    assert.equal(response.status, 200, await response.text());
+    assert.equal(response.headers.get("x-next-cursor"), "9");
+    const body = await response.json() as Array<{ id: number }>;
+    assert.deepEqual(body.map((user) => user.id), [99]);
+    assert.match(querySql(blockConditions[1]).sql, /"user_blocks"\."id" < \$\d+/);
+  } finally {
+    await blockServer.close();
+  }
+});
+
 test("protected API routes reject requests without a Clerk identity", async () => {
   const router = express.Router();
   router.get("/protected", requireAuth, (_req, res) => res.json({ ok: true }));
