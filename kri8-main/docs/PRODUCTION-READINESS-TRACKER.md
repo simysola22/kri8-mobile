@@ -44,11 +44,11 @@ Prioritize data safety, authentication, core creator workflows, and recoverabili
   - Required: keep API single-instance until shared pub/sub or another cross-instance fan-out mechanism is implemented and tested. Test reconnects, disconnect cleanup, blocking and unfriending.
 - [ ] **Request validation coverage needs a complete endpoint-by-endpoint audit.**
   - Completed in this pass: friend/block/conversation/idea pagination parameters reject invalid, oversized and array-shaped inputs; calendar month parsing rejects array-shaped, zero-year and invalid-month values; push-token removal validates its optional token payload. Existing strict Zod body validation, ownership checks and social authorization remain covered by regression tests.
-  - Remaining: complete the route-by-route test matrix for malformed and unexpected path/query/body inputs, including branches and internal maintenance.
+  - Remaining: complete the route-by-route test matrix for malformed and unexpected path/query/body inputs, including branch operations, trend provider edge cases and internal maintenance.
 - [ ] **Production configuration is not yet verified against the actual hosting environment.**
   - Required: validate exact `ALLOWED_ORIGIN`, Clerk keys, database URL, trend/AI provider keys, push receipt secret, proxy configuration, health checks and startup behavior in staging. Never put secrets in client bundles or repository files.
 - [ ] **Push receipt scheduler is not configured/verified.**
-  - Required: configure a private scheduled POST to `/api/internal/push-receipts/process` every 15–30 minutes with `PUSH_RECEIPT_SECRET`; verify success, unauthorized rejection, Expo temporary failures, invalid-token cleanup and expiry behavior.
+  - Required: configure a private scheduled POST to `/api/internal/push-receipts/process` every 15–30 minutes with `PUSH_RECEIPT_SECRET`; verify success, unauthorized rejection, Expo temporary failures, invalid-token cleanup and expiry behavior. The endpoint currently processes a bounded batch of up to 1,000 receipts per invocation; scheduler backlog and repeated invocations need staging verification.
 - [ ] **Pagination and bounded data access need review across all list endpoints.**
   - Completed in this pass: conversation-list retrieval starts from accepted friendships and uses a lateral latest-message lookup per friend rather than ranking the user's full message history. The endpoint now returns at most 100 conversations per page using a validated timestamp-and-message-ID cursor; `X-Next-Cursor` exposes continuation. Unread counts are scoped to the current recipient.
   - Completed in this pass: friend relationship and blocked-user endpoints enforce a 50-row default and 100-row maximum with stable row-ID cursors. The friends response includes `nextCursor`; the blocks response preserves its array body and returns `X-Next-Cursor`.
@@ -77,7 +77,7 @@ Prioritize data safety, authentication, core creator workflows, and recoverabili
 - [ ] **Dependency advisory remains.**
   - Current recorded audit: one low-severity development-only esbuild advisory remains. Reassess when upstream Vite/Drizzle dependency ranges support the patched version; do not force an incompatible override.
 - [ ] **CI notification and branch coverage should be reviewed.**
-  - Reliability workflow now checks out the triggering commit, runs on pushes to this working branch and pull requests to main, and exports Android, iOS and mobile web. Verify the new run passes on this branch.
+  - Reliability workflow now checks out the triggering commit, runs on pushes to this working branch and pull requests to main, and exports Android, iOS and mobile web. The prior candidate `f0fa7ed` passed the complete workflow. The latest client-pagination candidate is `48d654e`; its complete workflow must pass before review sign-off.
 - [ ] **Operational observability needs a production pass.**
   - Required: confirm structured logs do not include tokens or sensitive query strings; define alerting for API errors, DB failures, rate limits, push failures and uptime; document incident triage and backup monitoring.
 
@@ -85,10 +85,11 @@ Prioritize data safety, authentication, core creator workflows, and recoverabili
 
 1. Complete the actual-commit CI correction and establish a green run on this branch.
 2. Finish the route-by-route API audit and close high-risk validation/authorization gaps with tests.
-3. Prepare and validate the staging migration and recovery plan.
-4. Verify runtime constraints and production configuration, including the push scheduler.
-5. Execute device, offline, messaging, privacy and push acceptance tests.
-6. Protect main, review the final diff, and prepare a controlled release plan.
+3. Design and document lazy branch loading and bounded calendar reads without truncating user data.
+4. Establish a baseline-aware, reviewed staging migration and recovery plan.
+5. Verify runtime constraints and production configuration, including the push scheduler.
+6. Execute device, offline, messaging, privacy and push acceptance tests.
+7. Protect main, review the final diff, and prepare a controlled release plan.
 
 ## Definition of production-ready
 
@@ -112,3 +113,6 @@ Kri8 is not release-ready until all P0 items and P1 items have evidence recorded
 - 2026-12-28: Added endpoint-level cursor tests for both friends and blocks: verifies only the requested page is returned, continuation cursors are stable row IDs, and cursor predicates are included in SQL. The Community page now loads subsequent friend/request pages on demand without changing existing mutation flows. Current-head CI must still pass before this audit work is verified.
 
 - 2026-12-28: Extended the API audit and pagination hardening. Conversation and idea list endpoints now expose validated cursors; friend/block endpoints are bounded and cursor-based. Conversation pagination uses a timestamp-and-message-ID keyset. Added SQL indexes to Drizzle schemas for idea pagination, public profile galleries, friend/block lists and message lookups. Cursor response headers are exposed through CORS for cross-origin clients. Calendar month parsing now rejects array-shaped/zero-year values and computes month boundaries without JavaScript's 0–99 year remapping. Push-token deletion validates optional token payloads. Regression tests cover cursor SQL, page boundaries, malformed cursors, calendar inputs and push-token removal. The web Community page supports loading additional friend/request pages. Mobile continuation controls and large branch-tree/calendar response limits remain open. Indexes still require staging migration and query-plan verification. Current-head CI is pending.
+
+
+- 2026-12-28: Extended cursor pagination through both clients. Mobile Community now loads friend/request, blocked-account and conversation pages; web Messages now loads additional conversation pages and older message history. Added identity/request-generation guards so a stale web history request cannot populate a different selected conversation, and refreshed conversation summaries override stale cached pages. Full CI is pending on candidate `48d654e`.
