@@ -97,9 +97,34 @@ jobs:
                 (SELECT count(*)::int FROM public.ideas
                   WHERE title NOT LIKE 'Staging idea %'
                      OR insight IS NOT NULL OR origin IS NOT NULL
-                     OR notes IS NOT NULL OR video_editing_notes IS NOT NULL) AS unsanitized_ideas
+                     OR notes IS NOT NULL OR video_editing_notes IS NOT NULL) AS unsanitized_ideas,
+                (SELECT count(*)::int FROM public.ideas child
+                  LEFT JOIN public.ideas parent ON parent.id = child.parent_idea_id
+                  WHERE child.parent_idea_id IS NOT NULL AND parent.id IS NULL) AS orphan_parent_references,
+                (SELECT count(*)::int FROM public.ideas child
+                  JOIN public.ideas parent ON parent.id = child.parent_idea_id
+                  WHERE child.user_id <> parent.user_id) AS cross_owner_parent_references
             `);
-            const violations = checks.rows[0];
+            const cycleCheck = await client.query(`
+              WITH RECURSIVE ancestry(start_id, current_id, parent_id, path, has_cycle) AS (
+                SELECT id, id, parent_idea_id, ARRAY[id], false
+                FROM public.ideas
+                WHERE parent_idea_id IS NOT NULL
+                UNION ALL
+                SELECT a.start_id, parent.id, parent.parent_idea_id,
+                       a.path || parent.id, parent.id = ANY(a.path)
+                FROM ancestry a
+                JOIN public.ideas parent ON parent.id = a.parent_id
+                WHERE NOT a.has_cycle
+              )
+              SELECT count(DISTINCT start_id)::int AS ideas_in_parent_cycles
+              FROM ancestry
+              WHERE has_cycle
+            `);
+            const violations = {
+              ...checks.rows[0],
+              ideas_in_parent_cycles: cycleCheck.rows[0].ideas_in_parent_cycles,
+            };
             const expectedCounts = { users: 10, ideas: 4, friendships: 0, messages: 0 };
             console.log("Read-only staging identity: neondb.public");
             console.log(`Row counts: ${JSON.stringify(counts)}`);
