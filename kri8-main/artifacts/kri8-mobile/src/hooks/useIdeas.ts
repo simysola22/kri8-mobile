@@ -340,6 +340,7 @@ export function useCreateBranch() {
     onSuccess: (result, vars) => {
       if (!('queuedOffline' in result)) {
         void qc.invalidateQueries({ queryKey: ideaKeys.detail(vars.ideaId, accountId) });
+        void qc.invalidateQueries({ queryKey: ideaKeys.branches(vars.ideaId, accountId) });
       }
     },
   });
