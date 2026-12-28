@@ -92,8 +92,13 @@ function useMessageSSE(myId: number | undefined, partnerId: number | undefined) 
 export default function MessagesPage() {
   const [selectedPartner, setSelectedPartner] = useState<UserPublic | null>(null);
   const [messageText, setMessageText] = useState("");
+  const [extraConversations, setExtraConversations] = useState<Conversation[]>([]);
+  const [hasMoreConversations, setHasMoreConversations] = useState(false);
+  const [loadingMoreConversations, setLoadingMoreConversations] = useState(false);
+  const [loadMoreConversationsError, setLoadMoreConversationsError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
+  const { getToken } = useAuth();
 
   const { data: me } = useGetMe({ query: { queryKey: [] } });
   const myId = (me as any)?.id as number | undefined;
@@ -155,7 +160,46 @@ export default function MessagesPage() {
     );
   };
 
-  const convList = conversations as Conversation[];
+  const initialConversations = conversations as Conversation[];
+  const convList = Array.from(
+    new Map([...initialConversations, ...extraConversations].map((conversation) => [conversation.partner.id, conversation])).values(),
+  ).sort((a, b) => {
+    const timeDifference = new Date(b.lastMessage.createdAt).getTime() - new Date(a.lastMessage.createdAt).getTime();
+    return timeDifference || b.lastMessage.id - a.lastMessage.id;
+  });
+
+  useEffect(() => {
+    if (extraConversations.length === 0) setHasMoreConversations(initialConversations.length === 50);
+  }, [initialConversations.length, extraConversations.length]);
+
+  const loadMoreConversations = async () => {
+    if (loadingMoreConversations || !hasMoreConversations || convList.length === 0) return;
+    const oldest = convList[convList.length - 1];
+    const cursor = `${new Date(oldest.lastMessage.createdAt).toISOString()}~${oldest.lastMessage.id}`;
+    setLoadingMoreConversations(true);
+    setLoadMoreConversationsError(null);
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Authentication required");
+      const response = await fetch(
+        `${BASE_URL}/api/social/conversations?limit=50&cursor=${encodeURIComponent(cursor)}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (!response.ok) throw new Error(`Could not load conversations (HTTP ${response.status})`);
+      const page = await response.json() as Conversation[];
+      const nextCursor = response.headers.get("X-Next-Cursor");
+      setExtraConversations((current) => {
+        const byPartner = new Map(current.map((conversation) => [conversation.partner.id, conversation]));
+        for (const conversation of page) byPartner.set(conversation.partner.id, conversation);
+        return [...byPartner.values()];
+      });
+      setHasMoreConversations(Boolean(nextCursor));
+    } catch (error) {
+      setLoadMoreConversationsError(error instanceof Error ? error.message : "Could not load more conversations.");
+    } finally {
+      setLoadingMoreConversations(false);
+    }
+  };
 
   return (
     <AppLayout>
@@ -213,6 +257,14 @@ export default function MessagesPage() {
                     </div>
                   </button>
                 ))
+              )}
+              {hasMoreConversations && (
+                <div className="p-3 space-y-2">
+                  <Button variant="outline" className="w-full border-white/15" onClick={() => void loadMoreConversations()} disabled={loadingMoreConversations}>
+                    {loadingMoreConversations ? "Loading…" : "Load more conversations"}
+                  </Button>
+                  {loadMoreConversationsError && <p className="text-xs text-destructive text-center">{loadMoreConversationsError}</p>}
+                </div>
               )}
             </CardContent>
           </Card>
