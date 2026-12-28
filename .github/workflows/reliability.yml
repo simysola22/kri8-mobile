@@ -159,3 +159,73 @@ jobs:
       - name: Report all dependency advisories
         if: always()
         run: pnpm audit || true
+
+
+  staging-database:
+    name: Verify staging database connectivity and schema
+    runs-on: ubuntu-latest
+    # Repository secrets are unavailable to forked pull requests. Skip this
+    # check there; it runs on pushes to the protected working branch.
+    if: github.event_name != 'pull_request'
+    defaults:
+      run:
+        working-directory: kri8-main
+    env:
+      STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: kri8-main/pnpm-lock.yaml
+      - name: Install frozen dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Verify staging connection and baseline tables
+        working-directory: kri8-main/lib/db
+        run: |
+          if [ -z "$STAGING_DATABASE_URL" ]; then
+            echo "STAGING_DATABASE_URL is missing from repository Actions secrets."
+            exit 1
+          fi
+          node --input-type=module <<'NODE'
+          import pg from "pg";
+
+          const { Pool } = pg;
+          const pool = new Pool({
+            connectionString: process.env.STAGING_DATABASE_URL,
+            connectionTimeoutMillis: 10000,
+            max: 1,
+          });
+
+          try {
+            const identity = await pool.query(
+              "SELECT current_database() AS database, current_schema() AS schema"
+            );
+            const tables = await pool.query(
+              "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY table_name"
+            );
+            const names = new Set(tables.rows.map((row) => row.table_name));
+            const required = ["users", "ideas", "friendships", "messages"];
+            const missing = required.filter((name) => !names.has(name));
+
+            console.log("Staging PostgreSQL connection: successful");
+            console.log(`Database: ${identity.rows[0].database}`);
+            console.log(`Schema: ${identity.rows[0].schema}`);
+            console.log(`Tables discovered: ${tables.rows.length}`);
+            console.log(`Tables: ${tables.rows.map((row) => row.table_name).join(", ") || "(none)"}`);
+
+            if (identity.rows[0].schema !== "public") {
+              throw new Error("Expected the application schema to be public.");
+            }
+            if (missing.length) {
+              throw new Error(`Missing required baseline tables: ${missing.join(", ")}`);
+            }
+            console.log("Required Kri8 baseline tables are present.");
+          } finally {
+            await pool.end();
+          }
+          NODE
