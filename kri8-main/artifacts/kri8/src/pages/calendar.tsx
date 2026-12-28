@@ -41,37 +41,41 @@ export default function CalendarPage() {
   const [month, setMonth] = useState(now.getMonth());
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [extraIdeas, setExtraIdeas] = useState<Idea[]>([]);
+  const [calendarDataKey, setCalendarDataKey] = useState("");
   const [hasMoreIdeas, setHasMoreIdeas] = useState(false);
   const [loadingMoreIdeas, setLoadingMoreIdeas] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const calendarRequestId = useRef(0);
-  const { getToken } = useAuth();
+  const { getToken, userId } = useAuth();
 
   const monthStr = `${year}-${String(month + 1).padStart(2, "0")}`;
+  const activeCalendarKey = `${userId ?? "anonymous"}:${monthStr}`;
+  const activeExtraIdeas = calendarDataKey === activeCalendarKey ? extraIdeas : [];
   const { data: ideas = [], isLoading } = useGetCalendarIdeas(
     { month: monthStr },
     { query: { queryKey: getGetCalendarIdeasQueryKey({ month: monthStr }) } }
   );
   const initialIdeas = ideas as Idea[];
   const calendarIdeas = Array.from(
-    new Map([...extraIdeas, ...initialIdeas].map((idea) => [idea.id, idea])).values(),
+    new Map([...activeExtraIdeas, ...initialIdeas].map((idea) => [idea.id, idea])).values(),
   ).sort((a, b) => b.id - a.id);
 
   useEffect(() => {
     calendarRequestId.current += 1;
+    setCalendarDataKey(activeCalendarKey);
     setExtraIdeas([]);
     setHasMoreIdeas(false);
     setLoadingMoreIdeas(false);
     setLoadMoreError(null);
     setSelectedDay(null);
-  }, [monthStr]);
+  }, [activeCalendarKey]);
 
   useEffect(() => {
-    if (extraIdeas.length === 0) setHasMoreIdeas(initialIdeas.length === 200);
-  }, [initialIdeas, extraIdeas.length]);
+    if (activeExtraIdeas.length === 0) setHasMoreIdeas(initialIdeas.length === 200);
+  }, [initialIdeas, activeExtraIdeas.length]);
 
   const loadMoreIdeas = async () => {
-    if (loadingMoreIdeas || !hasMoreIdeas || calendarIdeas.length === 0) return;
+    if (calendarDataKey !== activeCalendarKey || loadingMoreIdeas || !hasMoreIdeas || calendarIdeas.length === 0) return;
     const cursor = calendarIdeas[calendarIdeas.length - 1].id;
     setLoadingMoreIdeas(true);
     setLoadMoreError(null);
