@@ -15,7 +15,7 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { GlassButton } from '@/components/ui/GlassButton';
 import { Badge } from '@/components/ui/Badge';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
-import { useIdeaDetail, useDeleteIdea, useMarkIdeaUsed, useUpdateIdea } from '@/hooks/useIdeas';
+import { useIdeaDetail, useIdeaBranches, useDeleteIdea, useMarkIdeaUsed, useUpdateIdea } from '@/hooks/useIdeas';
 import { notifySuccess, tapHeavy } from '@/lib/haptics';
 
 export default function IdeaDetailScreen() {
@@ -26,6 +26,8 @@ export default function IdeaDetailScreen() {
   const router = useRouter();
 
   const { data: idea, isLoading } = useIdeaDetail(ideaId);
+  const branchQuery = useIdeaBranches(ideaId);
+  const branches = branchQuery.data?.pages.flatMap((page) => page.items) ?? [];
   const deleteIdea = useDeleteIdea();
   const markUsed = useMarkIdeaUsed();
   const updateIdea = useUpdateIdea();
@@ -132,12 +134,12 @@ export default function IdeaDetailScreen() {
         )}
 
         {/* Branches */}
-        {(idea.branches ?? []).length > 0 && (
+        {branches.length > 0 && (
           <View style={styles.section}>
             <Text style={[styles.sectionTitle, { color: theme.text }]}>
               Branches
             </Text>
-            {idea.branches.map((branch) => (
+            {branches.map((branch) => (
               <GlassCard key={branch.id} style={styles.branchCard}>
                 <Text style={[styles.branchTitle, { color: theme.text }]}>
                   {branch.title}
@@ -149,6 +151,18 @@ export default function IdeaDetailScreen() {
                 )}
               </GlassCard>
             ))}
+            {branchQuery.hasNextPage && (
+              <TouchableOpacity
+                onPress={() => void branchQuery.fetchNextPage()}
+                disabled={branchQuery.isFetchingNextPage}
+                accessibilityRole="button"
+                style={[styles.loadMoreBranches, { borderColor: theme.border }]}
+              >
+                <Text style={[styles.loadMoreBranchesText, { color: theme.accent }]}>
+                  {branchQuery.isFetchingNextPage ? 'Loading…' : 'Load more branches'}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
 
@@ -207,5 +221,7 @@ const styles = StyleSheet.create({
   branchCard: { gap: 4 },
   branchTitle: { fontSize: 15, fontWeight: '600' },
   branchInsight: { fontSize: 13 },
+  loadMoreBranches: { alignSelf: 'flex-start', borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10 },
+  loadMoreBranchesText: { fontSize: 13, fontWeight: '700' },
   deleteBtn: { marginTop: 8 },
 });
