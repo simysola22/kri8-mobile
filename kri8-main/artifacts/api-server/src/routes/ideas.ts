@@ -101,7 +101,7 @@ async function autoMarkUsed(userId: number, database: typeof db = db) {
 // Date-only values are persisted as YYYY-MM-DD. Regex validation alone
 // accepts impossible dates (for example 2026-02-31), which then disappear or
 // shift unexpectedly in calendar views.
-const dateOnlySchema = dateOnlySchema.refine((value) => {
+const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   const parsed = new Date(`${value}T00:00:00.000Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }, "Date must be a real calendar date");
