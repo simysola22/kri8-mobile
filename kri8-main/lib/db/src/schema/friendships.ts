@@ -22,6 +22,9 @@ export const friendshipsTable = pgTable(
     ),
     check("friendships_no_self", sql`${table.requesterId} <> ${table.addresseeId}`),
     check("friendships_valid_status", sql`${table.status} IN ('pending', 'accepted', 'rejected')`),
+    // Cursor-paginated relationship lists in either direction.
+    index("idx_friendships_requester_id").on(table.requesterId, table.id),
+    index("idx_friendships_addressee_id").on(table.addresseeId, table.id),
     // Find all requests addressed to a user (pending requests inbox)
     index("idx_friendships_addressee_status").on(table.addresseeId, table.status),
     // Find all friendships for a user in either direction
