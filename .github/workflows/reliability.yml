@@ -164,4 +164,5 @@ jobs:
       - name: Enforce high-severity full dependency audit
         run: pnpm audit --audit-level high
       - name: Report all dependency advisories
+        if: always()
         run: pnpm audit || true
