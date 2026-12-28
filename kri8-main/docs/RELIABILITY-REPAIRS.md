@@ -7,11 +7,12 @@ This branch contains source changes only. It does not deploy the API, alter the 
 The API and mobile code now expect these schema changes:
 
 - `ideas.is_profile_visible` (boolean, default false). Public profile galleries now include only ideas explicitly opted in by their owner.
-- `ideas.parent_idea_id` now has a self-referential foreign key with `ON DELETE CASCADE`, plus a `(user_id, parent_idea_id)` index. This prevents orphaned branches when a parent is deleted.
+- `ideas.parent_idea_id` now has a self-referential foreign key with `ON DELETE CASCADE`, plus a `(user_id, parent_idea_id, id)` index for owner-scoped direct-child pagination. This prevents orphaned branches when a parent is deleted.
 - Usernames now have a case-insensitive unique index so concurrent or differently-cased registrations cannot claim the same handle.
 - `push_tokens` table (user, Expo token, platform, timestamps).
 - `push_receipts` table (Expo receipt ID, original recipient user, associated device token, creation timestamp) for delivery reconciliation. Receipt cleanup deletes a device token only if it is still registered to the same account that received the notification.
 - `idempotency_keys` table (user, operation scope, request key, response snapshot and timestamp) to make queued idea and branch creation safe to replay.
+- Composite calendar indexes on `(user_id, created_date, id)`, `(user_id, used_date, id)` and `(user_id, custom_date, id)` to support date-window filtering and stable ID pagination.
 - `user_blocks` table (blocker, blocked user, timestamp); blocking ends the friendship and prevents friend requests and messages. The authenticated `POST /api/users/me/push-token` endpoint stores device tokens; new messages trigger best-effort Expo push delivery.
 
 Before deploying the API, review and apply the Drizzle schema changes from `kri8-main` using the repository's normal database-change procedure. The current DB package exposes:
@@ -56,11 +57,19 @@ HAVING count(*) > 1;
 
 Resolve any collisions with the affected account owners before migration; do not silently rename user handles.
 
-```sh
-pnpm --filter @workspace/db push
-```
+**Migration safety gate — do not apply schema changes to production yet.**
 
-Run this against a staging database first. Before applying the foreign key, check for existing orphaned branches:
+The repository currently has schema declarations but no checked-in, baseline-aware migration history for the existing database. The schema indexes and constraints described here are not live until a reviewed migration is generated and rehearsed. Do not use `pnpm --filter @workspace/db push` or `push-force` against production; schema push is not a reviewed, reversible production migration.
+
+Before any migration:
+1. Provision an isolated staging database from a recent backup or a scrubbed production snapshot.
+2. Introspect/baseline the current database schema so the first migration does not attempt to recreate existing tables.
+3. Generate and review explicit SQL migration files for the intended differences only.
+4. Run the prechecks below, apply the migration to staging, verify constraints and indexes, and rehearse rollback/restore.
+5. Capture `EXPLAIN (ANALYZE, BUFFERS)` for branch pages, calendar month pages, conversations, friend/block lists and public profile galleries using representative high-volume data.
+6. Only after staging sign-off, schedule a production backup, migration window and post-deploy integrity checks.
+
+No production migration has been run. Before applying the foreign key, check for existing orphaned branches:
 
 ```sql
 SELECT child.id, child.parent_idea_id
@@ -78,7 +87,7 @@ JOIN ideas AS parent ON parent.id = child.parent_idea_id
 WHERE child.user_id <> parent.user_id;
 ```
 
-Also detect pre-existing parent cycles before rollout. The runtime recursive query now has a cycle guard, but existing cycles should still be reviewed and corrected:
+Also detect pre-existing parent cycles before rollout. Branch reads now fetch only direct children and no longer run an unbounded recursive subtree query; recursive deletion still uses a cycle guard. Existing cycles should still be reviewed and corrected:
 
 ```sql
 WITH RECURSIVE branch_walk(start_id, parent_id, path, has_cycle) AS (
@@ -101,13 +110,21 @@ WHERE has_cycle;
 
 Resolve any returned cycles deliberately before applying the migration.
 
-Confirm the generated changes, then apply to production during a controlled deploy. Do not use `push-force`.
+Do not proceed to production until the baseline-aware migration and staging rehearsal above are complete.
 
 ## Deployment configuration
 
 - Set `ALLOWED_ORIGIN` to a comma-separated list of exact production frontend origins, including scheme (for example `https://kri8.space`). Wildcard Vercel/Replit origins are no longer accepted in production.
 - Localhost remains allowed only when `NODE_ENV=development`.
+- Set web build variable `VITE_API_BASE_URL` to the API origin (for example the Render API URL). Web pagination and Messages SSE use this configured origin; do not assume the web frontend and API share a host.
 - Push delivery uses Expo's public push service. Receipt reconciliation requires `PUSH_RECEIPT_SECRET` and a scheduled POST to `/api/internal/push-receipts/process` as described below.
+
+## Bounded list and branch/calendar behavior
+
+- `GET /api/ideas/:id` returns the idea without recursively loading its branch subtree; `branches` remains an empty array for response compatibility.
+- `GET /api/ideas/:id/branches` returns owner-scoped direct children with a 50-row default, 100-row maximum and stable ID cursor. Web and mobile clients load more pages and navigate into a branch to load that branch's children. Nesting depth is not capped.
+- `GET /api/ideas/calendar` returns 200 rows by default, 500 maximum, with a stable ID cursor. The web calendar exposes a load-more control and labels its summary as loaded data, not a total.
+- Conversation, friend/block, idea and message list APIs are cursor/limit bounded; both web and mobile screens expose continuation controls for the supported lists.
 
 ## Scaling constraint
 
@@ -145,7 +162,7 @@ The current Express rate-limit store and live message-stream registry are proces
 
 ## Verification
 
-GitHub Actions on this repair branch is manual-dispatch only to avoid repeated notifications while the work is reviewed. A separate one-time validation branch is used to exercise the frozen dependency graph and full checks. Physical-device checks are still required for offline queue switching, biometric cold launch, Expo push receipt, and public-profile privacy.
+GitHub Actions now runs the reliability workflow on pushes to the working branch and pull requests to `main`. Full verification passed on commit `69fce66876272b41e9c6560b23527d346ce45108` (workflow run 52249236595): workspace/API/mobile typechecks, API regression tests, API/web builds, Android/iOS/mobile-web exports, Gitleaks history scans and dependency audit. Physical-device checks are still required for offline queue switching, biometric cold launch, Expo push receipt, and public-profile privacy.
 
 
 The reliability workflow scans reachable repository history with Gitleaks and gates the full dependency tree on high-severity advisories. The latest full audit has no high/critical/moderate findings and no production advisories; one low-severity `esbuild` advisory remains. It affects the esbuild package's own Windows `--servedir` development server, not the Vite or `tsx` workflows Kri8 uses. We keep the compatible 0.27.3 toolchain rather than force 0.28.1 across Vite/Drizzle dependencies; reassess when their upstream ranges support the patched version.
