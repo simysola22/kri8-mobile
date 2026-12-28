@@ -89,6 +89,55 @@ jobs:
             exit 1
           fi
           "$GITLEAKS_BIN" detect --source . --redact --exit-code=2 --log-opts=--all
+      - name: Scan tracked ZIP archives for secrets
+        run: |
+          set -euo pipefail
+          ARCHIVE_ROOT="$(mktemp -d)"
+          ARCHIVES="$(git ls-files '*.zip')"
+          if [ -z "$ARCHIVES" ]; then
+            echo "No tracked ZIP archives."
+            exit 0
+          fi
+          while IFS= read -r archive; do
+            [ -z "$archive" ] && continue
+            echo "Inspecting tracked archive: $archive"
+            DEST="$ARCHIVE_ROOT/$(basename "$archive" .zip)"
+            mkdir -p "$DEST"
+            python - "$archive" "$DEST" <<'PY'
+          import pathlib, stat, sys, zipfile
+          archive = pathlib.Path(sys.argv[1])
+          dest = pathlib.Path(sys.argv[2]).resolve()
+          with zipfile.ZipFile(archive) as zf:
+              infos = zf.infolist()
+              total = sum(info.file_size for info in infos)
+              print(f"Archive entries: {len(infos)}; uncompressed bytes: {total}")
+              if len(infos) > 10000 or total > 100_000_000:
+                  raise SystemExit("Archive exceeds inspection safety limits")
+              for info in infos:
+                  normalized = info.filename.replace("\\", "/")
+                  entry_path = pathlib.PurePosixPath(normalized)
+                  if entry_path.is_absolute() or ".." in entry_path.parts:
+                      raise SystemExit(f"Unsafe archive path: {info.filename}")
+                  mode = (info.external_attr >> 16) & 0o170000
+                  if mode == stat.S_IFLNK:
+                      raise SystemExit(f"Symlink entry not allowed: {info.filename}")
+                  target = (dest / pathlib.Path(*entry_path.parts)).resolve()
+                  if target != dest and dest not in target.parents:
+                      raise SystemExit(f"Unsafe archive path: {info.filename}")
+                  zf.extract(info, dest)
+          PY
+            SECRET_PATHS="$(find "$DEST" -type f \( -name '.env' -o -name '.env.local' -o -name '.env.production' -o -name 'id_rsa' -o -name 'id_ed25519' -o -name '*.pem' -o -name '*.p12' -o -name '*.key' \) -print)"
+            if [ -n "$SECRET_PATHS" ]; then
+              printf 'Potential credential files in archive:\n%s\n' "$SECRET_PATHS"
+              exit 1
+            fi
+          done <<< "$ARCHIVES"
+          GITLEAKS_BIN="$(command -v gitleaks || find /tmp -type f -name gitleaks -perm -111 | head -n 1)"
+          if [ -z "$GITLEAKS_BIN" ]; then
+            echo "Gitleaks binary was not found after the action step."
+            exit 1
+          fi
+          "$GITLEAKS_BIN" detect --source "$ARCHIVE_ROOT" --no-git --redact --exit-code=2
       - name: Enforce high-severity dependency audit gate
         run: pnpm audit --prod --audit-level high
       - name: Report lower-severity production advisories
