@@ -47,10 +47,11 @@ export const searchLimiter = rateLimit({
   message: { error: "Search rate limit exceeded." },
 });
 
-/** SSE / streaming: 10 connections per IP (long-lived) */
+/** SSE / streaming: 10 new connections per account (IP fallback) per minute. */
 export const sseLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute window
   max: 10,
+  keyGenerator: accountOrIpKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { error: "Too many streaming connections." },
