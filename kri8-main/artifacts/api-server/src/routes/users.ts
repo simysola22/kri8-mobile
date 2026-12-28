@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { getAuth } from "@clerk/express";
-import { db, usersTable, pushTokensTable, blocksTable } from "@workspace/db";
-import { eq, or, ilike, ne, and, sql, notInArray } from "drizzle-orm";
+import { db, usersTable, pushTokensTable } from "@workspace/db";
+import { eq, or, ilike, ne, and, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isDevMode } from "../middlewares/devAuthMiddleware";
 import { validateBody } from "../middlewares/validate";
@@ -17,6 +17,17 @@ const profileUpdateSchema = z.object({
   avatarUrl: z.string().max(2048).nullable().optional(),
   isPublic: z.boolean().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "At least one field is required");
+
+// Exclude blocked relationships in the search statement itself. A NOT EXISTS
+// predicate avoids loading an unbounded block list into application memory or
+// generating a potentially huge NOT IN parameter list.
+export function notBlockedFromUserCondition(userId: number) {
+  return sql`NOT EXISTS (
+    SELECT 1 FROM user_blocks b
+    WHERE (b.blocker_id = ${userId} AND b.blocked_id = ${usersTable.id})
+       OR (b.blocker_id = ${usersTable.id} AND b.blocked_id = ${userId})
+  )`;
+}
 
 function normalizeUsername(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -299,19 +310,6 @@ router.get("/search", requireAuth, searchLimiter, async (req: any, res): Promise
     const clerkUserId: string = req.clerkUserId;
     const me = await getOrCreateUser(clerkUserId, "");
     const myId = me.id;
-    const blockRows = myId !== undefined
-      ? await db.select({
-          blockerId: blocksTable.blockerId,
-          blockedId: blocksTable.blockedId,
-        }).from(blocksTable).where(or(
-          eq(blocksTable.blockerId, myId),
-          eq(blocksTable.blockedId, myId),
-        ))
-      : [];
-    const blockedIds = [...new Set(blockRows.map((row) =>
-      row.blockerId === myId ? row.blockedId : row.blockerId,
-    ))];
-
     const users = await db
       .select()
       .from(usersTable)
@@ -323,7 +321,7 @@ router.get("/search", requireAuth, searchLimiter, async (req: any, res): Promise
           ),
           eq(usersTable.isPublic, true),
           myId !== undefined ? ne(usersTable.id, myId) : undefined,
-          blockedIds.length > 0 ? notInArray(usersTable.id, blockedIds) : undefined,
+          notBlockedFromUserCondition(myId),
         ),
       )
       .limit(20);
