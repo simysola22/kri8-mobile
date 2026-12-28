@@ -49,6 +49,16 @@ export function expiredIdempotencyCleanupQuery(cutoff: Date, limit = RECEIPT_BAT
   RETURNING idempotency.id`;
 }
 
+/** Remove invalid Expo tokens in one owner-scoped statement, not one query per receipt. */
+export function invalidReceiptTokenCleanupQuery(rows: Array<{ token: string; userId: number }>) {
+  const values = sql.join(rows.map((row) => sql`(${row.token}, ${row.userId})`), sql`, `);
+  return sql`DELETE FROM push_tokens AS token
+    USING (VALUES ${values}) AS stale(token_value, user_id)
+    WHERE token.token = stale.token_value
+      AND token.user_id = stale.user_id
+    RETURNING token.id`;
+}
+
 // POST /api/internal/push-receipts/process
 // Invoke from a private scheduled job every 15–30 minutes.
 router.post("/push-receipts/process", async (req, res): Promise<void> => {
@@ -142,14 +152,10 @@ router.post("/push-receipts/process", async (req, res): Promise<void> => {
     let invalidTokensRemoved = 0;
     if (invalidTokens.length) {
       // A device token may have been re-registered under another account
-      // since this receipt was created. Delete only the original owner/token pair.
-      for (const row of invalidTokens) {
-        const removed = await db.delete(pushTokensTable).where(and(
-          eq(pushTokensTable.token, row.token),
-          eq(pushTokensTable.userId, row.userId),
-        )).returning({ id: pushTokensTable.id });
-        invalidTokensRemoved += removed.length;
-      }
+      // since this receipt was created. Delete only original owner/token pairs.
+      // One statement avoids an N+1 database round-trip for a full receipt batch.
+      const removed = await db.execute(invalidReceiptTokenCleanupQuery(invalidTokens));
+      invalidTokensRemoved = removed.rows.length;
     }
     if (completedIds.length) {
       await db.delete(pushReceiptsTable).where(inArray(pushReceiptsTable.receiptId, completedIds));
