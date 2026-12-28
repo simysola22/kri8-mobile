@@ -25,6 +25,8 @@ export const ideasTable = pgTable("ideas", {
   index("idx_ideas_user_id").on(table.userId, table.id),
   // Primary list query: userId + sort by createdAt
   index("idx_ideas_user_created").on(table.userId, table.createdAt),
+  // Public profile gallery: user-scoped opt-in and stable ID cursor.
+  index("idx_ideas_profile_id").on(table.userId, table.isProfileVisible, table.id),
   // Public profile gallery: user-scoped explicit opt-in ordered by creation time
   index("idx_ideas_profile_gallery").on(table.userId, table.isProfileVisible, table.createdAt),
   // Filter by isUsed status per user
