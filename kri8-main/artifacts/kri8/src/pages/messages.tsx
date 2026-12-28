@@ -162,7 +162,7 @@ export default function MessagesPage() {
 
   const initialConversations = conversations as Conversation[];
   const convList = Array.from(
-    new Map([...initialConversations, ...extraConversations].map((conversation) => [conversation.partner.id, conversation])).values(),
+    new Map([...extraConversations, ...initialConversations].map((conversation) => [conversation.partner.id, conversation])).values(),
   ).sort((a, b) => {
     const timeDifference = new Date(b.lastMessage.createdAt).getTime() - new Date(a.lastMessage.createdAt).getTime();
     return timeDifference || b.lastMessage.id - a.lastMessage.id;
