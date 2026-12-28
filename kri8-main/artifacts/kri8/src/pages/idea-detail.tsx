@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useAuth } from "@clerk/react";
 import { useParams, useLocation } from "wouter";
 import { 
@@ -46,9 +46,18 @@ export default function IdeaDetail() {
   const [hasMoreBranches, setHasMoreBranches] = useState(false);
   const [loadingMoreBranches, setLoadingMoreBranches] = useState(false);
   const [loadMoreBranchesError, setLoadMoreBranchesError] = useState<string | null>(null);
+  const branchRequestId = useRef(0);
   const branchList = Array.from(
     new Map([...extraBranches, ...(branches as any[])].map((branch) => [branch.id, branch])).values(),
   ).sort((a, b) => b.id - a.id);
+
+  useEffect(() => {
+    branchRequestId.current += 1;
+    setExtraBranches([]);
+    setHasMoreBranches(false);
+    setLoadingMoreBranches(false);
+    setLoadMoreBranchesError(null);
+  }, [id]);
 
   useEffect(() => {
     if (extraBranches.length === 0) setHasMoreBranches((branches as any[]).length === 50);
@@ -59,6 +68,7 @@ export default function IdeaDetail() {
     const cursor = branchList[branchList.length - 1].id;
     setLoadingMoreBranches(true);
     setLoadMoreBranchesError(null);
+    const requestId = branchRequestId.current;
     try {
       const token = await getToken();
       if (!token) throw new Error("Authentication required");
@@ -68,6 +78,7 @@ export default function IdeaDetail() {
       );
       if (!response.ok) throw new Error(`Could not load branches (HTTP ${response.status})`);
       const page = await response.json() as any[];
+      if (branchRequestId.current !== requestId) return;
       setExtraBranches((current) => {
         const byId = new Map(current.map((branch) => [branch.id, branch]));
         for (const branch of page) byId.set(branch.id, branch);
@@ -75,9 +86,11 @@ export default function IdeaDetail() {
       });
       setHasMoreBranches(Boolean(response.headers.get('X-Next-Cursor')));
     } catch (error) {
-      setLoadMoreBranchesError(error instanceof Error ? error.message : "Could not load more branches.");
+      if (branchRequestId.current === requestId) {
+        setLoadMoreBranchesError(error instanceof Error ? error.message : "Could not load more branches.");
+      }
     } finally {
-      setLoadingMoreBranches(false);
+      if (branchRequestId.current === requestId) setLoadingMoreBranches(false);
     }
   };
 
