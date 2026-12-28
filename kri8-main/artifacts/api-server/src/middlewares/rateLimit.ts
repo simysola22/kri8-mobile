@@ -3,6 +3,10 @@ import { getAuth } from "@clerk/express";
 
 const windowMs = 15 * 60 * 1000; // 15 minutes
 
+// TODO(production-scale): express-rate-limit uses its in-process MemoryStore here.
+// Keep the API at one instance until a shared Redis-compatible store is configured
+// and verified; otherwise counters reset on restart and differ between replicas.
+
 /** Prefer per-account limits so shared Wi-Fi users do not throttle each other. */
 function accountOrIpKey(req: any): string {
   const devUserId = req.__devUserId as string | undefined;
