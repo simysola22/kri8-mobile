@@ -262,6 +262,36 @@ test("invalid idea-list queries do not trigger automatic idea updates", async ()
   }
 });
 
+test("idea list exposes a stable continuation cursor for bounded pages", async () => {
+  const conditions: SQL[] = [];
+  const makeIdea = (id: number) => ({
+    id, userId: 42, title: `Idea ${id}`, insight: null, origin: null, notes: null,
+    videoEditingNotes: null, createdDate: "2026-01-01", usedDate: null, customDate: null,
+    isUsed: false, parentIdeaId: null, branchCount: 0, isProfileVisible: false,
+    createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+  });
+  const database = fakeSelectDatabase([[makeIdea(9), makeIdea(8)]], {
+    onWhere: (condition) => conditions.push(condition),
+  });
+  const server = await start(makeApp(createIdeasRouter({
+    database,
+    authenticate,
+    getUser: getTestUser,
+  })));
+
+  try {
+    const response = await fetch(`${server.url}/?limit=1&cursor=10`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("x-next-cursor"), "9");
+    const body = await response.json() as Array<{ id: number }>;
+    assert.deepEqual(body.map((idea) => idea.id), [9]);
+    assert.match(querySql(conditions[0]).sql, /"ideas"\."id" < \$\d+/);
+  } finally {
+    await server.close();
+  }
+});
+
 test("calendar rejects array-shaped, impossible and zero-year month parameters", async () => {
   let queryCalled = false;
   const database = fakeSelectDatabase([], { onWhere: () => { queryCalled = true; } });
