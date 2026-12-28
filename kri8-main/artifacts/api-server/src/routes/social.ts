@@ -547,6 +547,9 @@ async function sendExpoPush(userId: number, senderId: number, senderName: string
   }
 }
 
+// TODO(production-scale): this registry is process-local. Blocking/unfriending can
+// close streams only on this API instance. Add shared pub/sub or enforce a single
+// API instance before horizontal scaling; cover cross-instance delivery in tests.
 // SSE: in-memory registry of active client connections keyed by userId
 type SseClient = { res: any; partnerId: number };
 const sseClients = new Map<number, Set<SseClient>>();
