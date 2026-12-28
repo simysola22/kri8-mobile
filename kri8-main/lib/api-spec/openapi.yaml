@@ -501,7 +501,7 @@ paths:
         "409":
           description: Already friends or request exists
 
-  /social/friends/{userId}:
+
     delete:
       operationId: removeFriend
       tags: [social]
@@ -517,7 +517,6 @@ paths:
           description: Friendship removed
         "404":
           description: Friendship not found
-
   /social/blocks:
     get:
       operationId: listBlockedUsers
