@@ -461,12 +461,14 @@ test("idea creation rejects impossible calendar dates before writing", async () 
   })));
 
   try {
-    const response = await fetch(`${server.url}/`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "Invalid date", customDate: "2026-02-31" }),
-    });
-    assert.equal(response.status, 422);
+    for (const customDate of ["2026-02-31", "0000-01-01"]) {
+      const response = await fetch(`${server.url}/`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "Invalid date", customDate }),
+      });
+      assert.equal(response.status, 422, `Expected ${customDate} to be rejected`);
+    }
     assert.equal(insertCalled, false);
   } finally {
     await server.close();
