@@ -78,7 +78,7 @@ Prioritize data safety, authentication, core creator workflows, and recoverabili
 - [ ] **Dependency advisory remains.**
   - Current recorded audit: one low-severity development-only esbuild advisory remains. Reassess when upstream Vite/Drizzle dependency ranges support the patched version; do not force an incompatible override.
 - [ ] **CI notification and branch coverage should be reviewed.**
-  - Reliability workflow now checks out the triggering commit, runs on pushes to this working branch and pull requests to main, and exports Android, iOS and mobile web. The prior candidate `f0fa7ed` passed the complete workflow. The latest client-pagination candidate is `48d654e`; its complete workflow must pass before review sign-off.
+  - Reliability workflow now checks out the triggering commit, runs on pushes to this working branch and pull requests to main, and exports Android, iOS and mobile web. The prior candidate `f0fa7ed` passed the complete workflow. The latest API/client pagination candidate is `6d7080`; its complete workflow must pass before review sign-off.
 - [ ] **Operational observability needs a production pass.**
   - Required: confirm structured logs do not include tokens or sensitive query strings; define alerting for API errors, DB failures, rate limits, push failures and uptime; document incident triage and backup monitoring.
 
