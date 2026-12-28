@@ -55,6 +55,44 @@ function parsePositiveId(value: unknown): number | null {
 
 // Keep token cleanup tied to the account that received the failed ticket.
 // Expo responses can arrive after a device token has been reassigned.
+// Build the conversation list from accepted friendships, fetching only the latest
+// message per partner. The previous DISTINCT ON query ranked the user's entire
+// message history before discarding all but one row per conversation.
+export function conversationListQuery(userId: number) {
+  return sql`SELECT
+    friendship.partner_id,
+    latest.id,
+    latest.sender_id,
+    latest.receiver_id,
+    latest.content,
+    latest.is_read,
+    latest.created_at,
+    COALESCE(unread.unread_count, 0)::text AS unread_count
+  FROM (
+    SELECT
+      CASE WHEN requester_id = ${userId} THEN addressee_id ELSE requester_id END AS partner_id
+    FROM friendships
+    WHERE status = 'accepted'
+      AND (requester_id = ${userId} OR addressee_id = ${userId})
+  ) friendship
+  CROSS JOIN LATERAL (
+    SELECT id, sender_id, receiver_id, content, is_read, created_at
+    FROM messages
+    WHERE (sender_id = ${userId} AND receiver_id = friendship.partner_id)
+       OR (sender_id = friendship.partner_id AND receiver_id = ${userId})
+    ORDER BY created_at DESC, id DESC
+    LIMIT 1
+  ) latest
+  LEFT JOIN LATERAL (
+    SELECT COUNT(*) AS unread_count
+    FROM messages
+    WHERE sender_id = friendship.partner_id
+      AND receiver_id = ${userId}
+      AND is_read = false
+  ) unread ON TRUE
+  ORDER BY latest.created_at DESC, latest.id DESC`;
+}
+
 export function invalidPushTokenCleanupCondition(userId: number, tokens: string[]) {
   return and(
     eq(pushTokensTable.userId, userId),
@@ -656,44 +694,12 @@ router.get("/conversations", authenticate, async (req: any, res): Promise<void> 
     const me = await getDbUser(req.clerkUserId, database);
     if (!me) { res.status(401).json({ error: "User not found" }); return; }
 
-    const rawConvos = await database.execute(sql`
-      SELECT * FROM (
-        SELECT DISTINCT ON (partner_id)
-          partner_id,
-          id, sender_id, receiver_id, content, is_read, created_at,
-          unread_count
-        FROM (
-          SELECT
-            CASE WHEN sender_id = ${me.id} THEN receiver_id ELSE sender_id END AS partner_id,
-            id, sender_id, receiver_id, content, is_read, created_at,
-            COUNT(*) FILTER (WHERE receiver_id = ${me.id} AND is_read = false)
-              OVER (PARTITION BY CASE WHEN sender_id = ${me.id} THEN receiver_id ELSE sender_id END)
-              AS unread_count
-          FROM messages
-          WHERE sender_id = ${me.id} OR receiver_id = ${me.id}
-        ) sub
-        ORDER BY partner_id, created_at DESC
-      ) conversations
-      ORDER BY created_at DESC
-    `);
-
+    const rawConvos = await database.execute(conversationListQuery(me.id));
     const rows = rawConvos.rows as Array<{
       partner_id: number; id: number; sender_id: number; receiver_id: number;
       content: string; is_read: boolean; created_at: Date; unread_count: string;
     }>;
-
-    // Conversations are visible only while the friendship is accepted.
-    const accepted = await database.select({
-      requesterId: friendshipsTable.requesterId,
-      addresseeId: friendshipsTable.addresseeId,
-    }).from(friendshipsTable).where(and(
-      eq(friendshipsTable.status, "accepted"),
-      or(eq(friendshipsTable.requesterId, me.id), eq(friendshipsTable.addresseeId, me.id)),
-    ));
-    const allowedPartnerIds = new Set(accepted.map((friendship) =>
-      friendship.requesterId === me.id ? friendship.addresseeId : friendship.requesterId,
-    ));
-    const visibleRows = rows.filter((row) => allowedPartnerIds.has(row.partner_id));
+    const visibleRows = rows;
     const partnerIds = visibleRows.map(r => r.partner_id);
     const partnerUsers = partnerIds.length > 0
       ? await database.select().from(usersTable).where(inArray(usersTable.id, partnerIds))
