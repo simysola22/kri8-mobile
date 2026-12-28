@@ -221,13 +221,16 @@ router.get("/", authenticate, async (req: any, res): Promise<void> => {
       conditions.push(lt(ideasTable.id, cursor) as any);
     }
 
-    const ideas = await database
+    const pageRows = await database
       .select()
       .from(ideasTable)
       .where(and(...(conditions as any[])))
       .orderBy(desc(ideasTable.id))
-      .limit(limit);
-
+      .limit(limit + 1);
+    const hasMore = pageRows.length > limit;
+    const ideas = pageRows.slice(0, limit);
+    const nextCursor = hasMore ? ideas[ideas.length - 1]?.id ?? null : null;
+    res.setHeader("X-Next-Cursor", nextCursor === null ? "" : String(nextCursor));
     res.json(ideas.map(serializeIdea));
   } catch (err) {
     req.log.error({ err }, "Failed to list ideas");
