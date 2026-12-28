@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { PgDialect, type SQL } from "drizzle-orm/pg-core";
 import { createIdeasRouter } from "../src/routes/ideas.js";
 import { createSocialRouter, conversationListQuery, invalidPushTokenCleanupCondition, parseConversationCursor } from "../src/routes/social.js";
-import { requireAuth, notBlockedFromUserCondition, unregisterPushTokenSchema } from "../src/routes/users.js";
+import { requireAuth, notBlockedFromUserCondition, unregisterPushTokenSchema, usernameAvailabilityQuerySchema } from "../src/routes/users.js";
 import internalRouter, { extractInternalSecret } from "../src/routes/internal.js";
 import type { db } from "@workspace/db";
 
@@ -103,6 +103,13 @@ function fakeSelectDatabase(
 }
 
 const getTestUser = async () => ({ id: 42 }) as Awaited<ReturnType<typeof import("../src/routes/users.js").getOrCreateUser>>;
+
+test("username availability rejects missing, repeated and unexpected query fields", () => {
+  assert.equal(usernameAvailabilityQuerySchema.safeParse({ username: "creator_1" }).success, true);
+  assert.equal(usernameAvailabilityQuerySchema.safeParse({}).success, false);
+  assert.equal(usernameAvailabilityQuerySchema.safeParse({ username: ["creator_1", "creator_2"] }).success, false);
+  assert.equal(usernameAvailabilityQuerySchema.safeParse({ username: "creator_1", userId: 99 }).success, false);
+});
 
 test("push-token removal accepts an empty body but rejects malformed tokens and extra fields", () => {
   assert.equal(unregisterPushTokenSchema.safeParse(undefined).success, true);
