@@ -29,6 +29,8 @@ import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
 
+const BASE_URL = import.meta.env.BASE_URL.replace(/\/$/, "");
+
 export default function IdeaDetail() {
   const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
