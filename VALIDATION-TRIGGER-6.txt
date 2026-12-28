@@ -1,0 +1,1 @@
+Sixth isolated validation pass: verify patched Vite and latest account-scoped sync recovery changes.
