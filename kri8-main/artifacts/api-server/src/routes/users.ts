@@ -43,11 +43,8 @@ export function parseUserSearchTerm(value: unknown): string | null {
 
 /** Treat SQL LIKE metacharacters as literal user input. */
 export function userSearchPattern(query: string): string {
-  const escaped = query.replace(/[\\%_]/g, "\\export const usernameAvailabilityQuerySchema = z.object({
-  username: z.string().trim().min(1).max(30),
-}).strict();
-");
-  return `%${escaped}%`;
+  const escaped = query.replace(/[\\%_]/g, "\\$&");
+  return \`%\${escaped}%\`;
 }
 
 function normalizeUsername(value: unknown): string {
