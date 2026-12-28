@@ -50,7 +50,8 @@ Prioritize data safety, authentication, core creator workflows, and recoverabili
 - [ ] **Push receipt scheduler is not configured/verified.**
   - Required: configure a private scheduled POST to `/api/internal/push-receipts/process` every 15–30 minutes with `PUSH_RECEIPT_SECRET`; verify success, unauthorized rejection, Expo temporary failures, invalid-token cleanup and expiry behavior.
 - [ ] **Pagination and bounded data access need review across all list endpoints.**
-  - Required: verify server-side page limits and stable cursors for ideas, messages, conversations, user search and any other growing collection. Ensure clients do not fetch unbounded histories.
+  - Completed in this pass: conversation-list retrieval now starts from accepted friendships and uses a lateral, indexed latest-message lookup per friend instead of ranking the user's entire message history. Unread counts are scoped to messages addressed to the current user. A SQL-shape regression test protects this query plan.
+  - Still required: audit friend/block lists and all other growing collections for pagination and stable cursors. Ensure clients do not fetch unbounded histories.
 
 ### P1 — Real device and workflow verification
 
@@ -97,3 +98,5 @@ Kri8 is not release-ready until all P0 items and P1 items have evidence recorded
 - 2026-12-28: Idea date fields now use strict calendar-date validation, not regex shape alone. Impossible dates such as `2026-02-31` are rejected before create/update/mark-used writes; a regression test covers create rejection without a database insert. This also protects calendar filters from malformed persisted dates.
 - 2026-12-28: User-search block filtering no longer loads every block into Node.js and constructs an unbounded `NOT IN` list. It now uses a correlated SQL `NOT EXISTS` predicate in the search query, reducing round trips/memory and evaluating block state with the user search; a SQL-predicate regression test was added.
 - Verification note: latest inspected commit `2f9daef3d686781105a02d55c5bf9f4401865585` has a Vercel status check marked failed with the target message `upgradeToPro=build-rate-limit`. This indicates the Vercel build quota/rate limit, not a confirmed application build failure. GitHub Actions reliability workflow has no run recorded for the latest head at the time of this check; local build/test execution is unavailable in this environment because GitHub cannot be cloned from the runtime.
+
+- 2026-12-28: Conversation-list performance audit found an unbounded `DISTINCT ON` query that ranked the current user's entire message history before retaining one row per partner. Replaced it with accepted-friend-driven lateral lookups that fetch one latest message per partner and count only unread messages addressed to the current user. Added SQL regression coverage; current-head CI is pending.
