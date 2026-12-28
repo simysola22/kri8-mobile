@@ -107,7 +107,8 @@ overrides:
   'js-yaml@4.2.0': '4.3.2'
   'ws@8.21.1': '8.23.4'
   # replit uses linux-x64 only, we can exclude all other platforms
-  # drizzle-kit uses esbuild internally on an older version that's vulnerable, this overrides it
+  # Keep esbuild 0.27.3 for Vite/Drizzle toolchain compatibility. The remaining
+  # low advisory affects esbuild's own Windows --servedir API, which Kri8 does not use.
   "@esbuild-kit/esm-loader": "npm:tsx@^4.21.0"
   "@expo/ngrok-bin>@expo/ngrok-bin-darwin-arm64": "-"
   "@expo/ngrok-bin>@expo/ngrok-bin-darwin-x64": "-"
@@ -182,7 +183,6 @@ overrides:
   "esbuild>@esbuild/win32-arm64": "-"
   "esbuild>@esbuild/win32-ia32": "-"
   "esbuild>@esbuild/win32-x64": "-"
-  esbuild@>=0.27.3 <0.28.1: '>=0.28.1'
   fast-copy@>=4.0.0 <4.1.0: '>=4.1.0'
   fast-uri@>=3.0.0 <3.1.5: '>=3.1.5'
   fast-uri@>=3.0.0 <3.1.6: '>=3.1.6'
