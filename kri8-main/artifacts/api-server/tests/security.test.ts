@@ -228,6 +228,7 @@ test("friend and block list endpoints return stable continuation cursors", async
     assert.deepEqual(body.friends.map((user) => user.id), [99]);
     assert.equal(body.nextCursor, 49);
     assert.match(querySql(friendConditions[1]).sql, /"friendships"\."id" < \$\d+/);
+    assert.match(querySql(friendConditions[1]).sql, /"friendships"\."status" IN/);
   } finally {
     await friendServer.close();
   }
