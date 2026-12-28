@@ -427,6 +427,7 @@ test("branch pages return bounded direct children scoped to the current owner", 
     const query = querySql(branchConditions[1]);
     assert.match(query.sql, /parent_idea_id/);
     assert.match(query.sql, /user_id/);
+    assert.match(query.sql, /<>/); // exclude a corrupted self-parent row
     assert.match(query.sql, /id/);
     assert.ok(query.params.includes(77));
     assert.ok(query.params.includes(42));
