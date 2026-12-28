@@ -61,8 +61,22 @@ export async function runSync(
   broadcastSyncState(ownerId, true);
   let fallbackRetryDelayMs: number | undefined;
   try {
-    const token = await getToken();
-    if (!token || (getCurrentUserId && getCurrentUserId() !== ownerId)) return;
+    let token: string | null = null;
+    try {
+      token = await getToken();
+    } catch {
+      if (!getCurrentUserId || getCurrentUserId() === ownerId) {
+        fallbackRetryDelayMs = 5_000;
+      }
+      return;
+    }
+    if (!token) {
+      if (!getCurrentUserId || getCurrentUserId() === ownerId) {
+        fallbackRetryDelayMs = 5_000;
+      }
+      return;
+    }
+    if (getCurrentUserId && getCurrentUserId() !== ownerId) return;
 
     let successCount = 0;
     let failCount = 0;
