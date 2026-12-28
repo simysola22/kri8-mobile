@@ -39,11 +39,11 @@ export default function IdeaDetail() {
   const activeBranchKey = `${userId ?? "anonymous"}:${id ?? ""}`;
   
   const { data: idea, isLoading } = useGetIdea(Number(id), {
-    query: { enabled: !!id, queryKey: getGetIdeaQueryKey(Number(id)) }
+    query: { enabled: !!id, queryKey: [...getGetIdeaQueryKey(Number(id)), userId ?? "anonymous"] }
   });
 
   const { data: branches = [] } = useListBranches(Number(id), {
-    query: { enabled: !!id, queryKey: getListBranchesQueryKey(Number(id)) }
+    query: { enabled: !!id, queryKey: [...getListBranchesQueryKey(Number(id)), userId ?? "anonymous"] }
   });
   const [extraBranches, setExtraBranches] = useState<any[]>([]);
   const [branchDataKey, setBranchDataKey] = useState("");
