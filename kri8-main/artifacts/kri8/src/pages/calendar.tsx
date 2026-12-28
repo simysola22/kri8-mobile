@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useAuth } from "@clerk/react";
 import { Link } from "wouter";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,12 +38,66 @@ export default function CalendarPage() {
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth());
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  const [extraIdeas, setExtraIdeas] = useState<Idea[]>([]);
+  const [hasMoreIdeas, setHasMoreIdeas] = useState(false);
+  const [loadingMoreIdeas, setLoadingMoreIdeas] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const calendarRequestId = useRef(0);
+  const { getToken } = useAuth();
 
   const monthStr = `${year}-${String(month + 1).padStart(2, "0")}`;
   const { data: ideas = [], isLoading } = useGetCalendarIdeas(
     { month: monthStr },
     { query: { queryKey: getGetCalendarIdeasQueryKey({ month: monthStr }) } }
   );
+  const initialIdeas = ideas as Idea[];
+  const calendarIdeas = Array.from(
+    new Map([...extraIdeas, ...initialIdeas].map((idea) => [idea.id, idea])).values(),
+  ).sort((a, b) => b.id - a.id);
+
+  useEffect(() => {
+    calendarRequestId.current += 1;
+    setExtraIdeas([]);
+    setHasMoreIdeas(false);
+    setLoadingMoreIdeas(false);
+    setLoadMoreError(null);
+    setSelectedDay(null);
+  }, [monthStr]);
+
+  useEffect(() => {
+    if (extraIdeas.length === 0) setHasMoreIdeas(initialIdeas.length === 200);
+  }, [initialIdeas, extraIdeas.length]);
+
+  const loadMoreIdeas = async () => {
+    if (loadingMoreIdeas || !hasMoreIdeas || calendarIdeas.length === 0) return;
+    const cursor = calendarIdeas[calendarIdeas.length - 1].id;
+    setLoadingMoreIdeas(true);
+    setLoadMoreError(null);
+    const requestId = calendarRequestId.current;
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Authentication required");
+      const response = await fetch(
+        `${BASE_URL}/api/ideas/calendar?month=${encodeURIComponent(monthStr)}&limit=200&cursor=${cursor}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (!response.ok) throw new Error(`Could not load more calendar ideas (HTTP ${response.status})`);
+      const page = await response.json() as Idea[];
+      if (calendarRequestId.current !== requestId) return;
+      setExtraIdeas((current) => {
+        const byId = new Map(current.map((idea) => [idea.id, idea]));
+        for (const idea of page) byId.set(idea.id, idea);
+        return [...byId.values()];
+      });
+      setHasMoreIdeas(Boolean(response.headers.get("X-Next-Cursor")));
+    } catch (error) {
+      if (calendarRequestId.current === requestId) {
+        setLoadMoreError(error instanceof Error ? error.message : "Could not load more calendar ideas.");
+      }
+    } finally {
+      if (calendarRequestId.current === requestId) setLoadingMoreIdeas(false);
+    }
+  };
 
   const goToPrevMonth = () => {
     if (month === 0) { setYear(y => y - 1); setMonth(11); }
@@ -61,7 +116,7 @@ export default function CalendarPage() {
 
   function ideasForDay(day: number): Idea[] {
     const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-    return (ideas as Idea[]).filter(idea =>
+    return calendarIdeas.filter(idea =>
       idea.createdDate === dateStr || idea.usedDate === dateStr || idea.customDate === dateStr
     );
   }
@@ -78,7 +133,7 @@ export default function CalendarPage() {
   const isCurrentMonth = now.getFullYear() === year && now.getMonth() === month;
 
   const totalOnCalendar = new Set(
-    (ideas as Idea[]).flatMap(i => [i.createdDate, i.usedDate, i.customDate].filter(Boolean))
+    calendarIdeas.flatMap(i => [i.createdDate, i.usedDate, i.customDate].filter(Boolean))
   ).size;
 
   return (
@@ -180,6 +235,14 @@ export default function CalendarPage() {
               {isLoading && (
                 <div className="text-center text-muted-foreground py-4 text-sm">Loading ideas…</div>
               )}
+              {hasMoreIdeas && !isLoading && (
+                <div className="mt-4 space-y-2">
+                  <Button variant="outline" className="w-full border-white/15" onClick={() => void loadMoreIdeas()} disabled={loadingMoreIdeas}>
+                    {loadingMoreIdeas ? "Loading more ideas…" : "Load more calendar ideas"}
+                  </Button>
+                  {loadMoreError && <p className="text-xs text-destructive text-center">{loadMoreError}</p>}
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -193,7 +256,7 @@ export default function CalendarPage() {
               <CardContent className="space-y-3">
                 <div className="flex justify-between items-center">
                   <span className="text-sm text-muted-foreground">Ideas this month</span>
-                  <Badge variant="outline" className="border-white/20">{(ideas as Idea[]).length}</Badge>
+                  <Badge variant="outline" className="border-white/20">{calendarIdeas.length}</Badge>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-sm text-muted-foreground">Days with ideas</span>
@@ -202,7 +265,7 @@ export default function CalendarPage() {
                 <div className="flex justify-between items-center">
                   <span className="text-sm text-muted-foreground">Published</span>
                   <Badge className="bg-emerald-500/20 text-emerald-400 border-0">
-                    {(ideas as Idea[]).filter(i => i.isUsed).length}
+                    {calendarIdeas.filter(i => i.isUsed).length}
                   </Badge>
                 </div>
               </CardContent>
