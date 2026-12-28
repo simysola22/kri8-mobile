@@ -125,6 +125,7 @@ The current Express rate-limit store and live message-stream registry are proces
 - Trend dashboard provider requests now use the account-aware search limiter.
 - Metro is pinned as a coherent 0.83.8 patch set. That upstream release replaces `image-size` with Metro's own bounded image parsers; the 0.83.3 Expo-pinned set crashed in CI when the dependency was force-upgraded independently.
 - Vite is pinned to patched 7.3.8 because Kri8's development server binds to `0.0.0.0`; the earlier 7.3.6 version had critical/high development-server advisories.
+- `cross-spawn` 7.1.2 is retained for Expo's `@expo/spawn-async` CommonJS default-export contract; resolving 8.x independently broke Hermes bundling.
 - Offline queue state, retry state, and sync indicators are scoped to the active Clerk account. In-flight queue/message-history requests verify their account generation before writing state, and account-specific recovery views clear before paint.
 - Public profile galleries include only individually opted-in ideas, including branches; unshared ideas and private account fields remain excluded.
 - Unknown `/api/*` paths return JSON 404 responses rather than falling through to the SPA HTML.
