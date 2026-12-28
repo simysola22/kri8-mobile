@@ -675,6 +675,7 @@ async function sendExpoPush(userId: number, senderId: number, senderName: string
 // API instance before horizontal scaling; cover cross-instance delivery in tests.
 // SSE: in-memory registry of active client connections keyed by userId
 type SseClient = { res: any; partnerId: number };
+const MAX_ACTIVE_SSE_PER_USER = 5;
 const sseClients = new Map<number, Set<SseClient>>();
 
 function notifySseClients(userId: number, senderId: number, data: object) {
@@ -719,9 +720,9 @@ router.get("/messages/:userId/stream", authenticate, sseLimiter, async (req: any
 
     // Register the stream while holding the same pair lock used by block and
     // unfriend. A block cannot slip between authorization and registration.
-    const allowed = await database.transaction(async (tx) => {
+    const outcome = await database.transaction(async (tx): Promise<"connected" | "unavailable" | "capacity"> => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${pairLockKey(me.id, partnerId)}))`);
-      if (await isBlockedBetween(me.id, partnerId, tx)) return false;
+      if (await isBlockedBetween(me.id, partnerId, tx)) return "unavailable";
       const friendship = await tx.select({ id: friendshipsTable.id }).from(friendshipsTable).where(and(
         eq(friendshipsTable.status, "accepted"),
         or(
@@ -729,7 +730,8 @@ router.get("/messages/:userId/stream", authenticate, sseLimiter, async (req: any
           and(eq(friendshipsTable.requesterId, partnerId), eq(friendshipsTable.addresseeId, me.id)),
         ),
       )).limit(1);
-      if (!friendship[0]) return false;
+      if (!friendship[0]) return "unavailable";
+      if ((sseClients.get(me.id)?.size ?? 0) >= MAX_ACTIVE_SSE_PER_USER) return "capacity";
 
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -744,10 +746,15 @@ router.get("/messages/:userId/stream", authenticate, sseLimiter, async (req: any
       heartbeat = setInterval(() => {
         try { res.write(": heartbeat\n\n"); } catch { cleanup(); }
       }, 25_000);
-      return true;
+      return "connected";
     });
 
-    if (!allowed) {
+    if (outcome === "capacity") {
+      res.setHeader("Retry-After", "60");
+      res.status(429).json({ error: "Too many active message streams" });
+      return;
+    }
+    if (outcome !== "connected") {
       if (!res.headersSent) res.status(403).json({ error: "This conversation is unavailable" });
       else res.end();
       return;
