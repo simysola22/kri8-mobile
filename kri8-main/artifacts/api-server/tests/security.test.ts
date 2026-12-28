@@ -133,6 +133,23 @@ test("invalid Expo tokens are deleted only for the original recipient account", 
   assert.ok(query.params.includes("ExpoPushToken[stale]"));
 });
 
+test("friend and block list pagination rejects oversized and array-shaped parameters", async () => {
+  const database = fakeSelectDatabase([
+    [{ id: 42, clerkUserId: testClerkId, isPublic: true }],
+    [{ id: 42, clerkUserId: testClerkId, isPublic: true }],
+  ]);
+  const server = await start(makeApp(createSocialRouter({ database, authenticate })));
+
+  try {
+    const oversizedFriends = await fetch(`${server.url}/friends?limit=101`);
+    assert.equal(oversizedFriends.status, 400);
+    const arrayBlocks = await fetch(`${server.url}/blocks?limit[]=10`);
+    assert.equal(arrayBlocks.status, 400);
+  } finally {
+    await server.close();
+  }
+});
+
 test("protected API routes reject requests without a Clerk identity", async () => {
   const router = express.Router();
   router.get("/protected", requireAuth, (_req, res) => res.json({ ok: true }));
