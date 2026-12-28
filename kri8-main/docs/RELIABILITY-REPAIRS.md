@@ -124,6 +124,10 @@ The current Express rate-limit store and live message-stream registry are proces
 - Expo push sends are batched, message actions include the sender ID and category, and `DeviceNotRegistered` tickets remove stale device tokens. Successful tickets are persisted for receipt reconciliation by the protected `/api/internal/push-receipts/process` endpoint.
 - Trend dashboard provider requests now use the account-aware search limiter.
 - Metro is pinned as a coherent 0.83.8 patch set. That upstream release replaces `image-size` with Metro's own bounded image parsers; the 0.83.3 Expo-pinned set crashed in CI when the dependency was force-upgraded independently.
+- Vite is pinned to patched 7.3.8 because Kri8's development server binds to `0.0.0.0`; the earlier 7.3.6 version had critical/high development-server advisories.
+- Offline queue state, retry state, and sync indicators are scoped to the active Clerk account. In-flight queue/message-history requests verify their account generation before writing state, and account-specific recovery views clear before paint.
+- Public profile galleries include only individually opted-in ideas, including branches; unshared ideas and private account fields remain excluded.
+- Unknown `/api/*` paths return JSON 404 responses rather than falling through to the SPA HTML.
 
 ## Push receipt scheduler configuration
 
@@ -143,4 +147,4 @@ The current Express rate-limit store and live message-stream registry are proces
 GitHub Actions on this repair branch is manual-dispatch only to avoid repeated notifications while the work is reviewed. A separate one-time validation branch is used to exercise the frozen dependency graph and full checks. Physical-device checks are still required for offline queue switching, biometric cold launch, Expo push receipt, and public-profile privacy.
 
 
-The reliability workflow also scans reachable repository history with Gitleaks and audits production dependencies for high-severity advisories.
+The reliability workflow scans reachable repository history with Gitleaks and gates the full dependency tree on high-severity advisories. The latest full audit has no high/critical/moderate findings and no production advisories; one low-severity `esbuild` advisory remains. It affects the esbuild package's own Windows `--servedir` development server, not the Vite or `tsx` workflows Kri8 uses. We keep the compatible 0.27.3 toolchain rather than force 0.28.1 across Vite/Drizzle dependencies; reassess when their upstream ranges support the patched version.
