@@ -16,11 +16,11 @@ const authenticate: RequestHandler = (req, _res, next) => {
   next();
 };
 
-function makeApp(router: express.Router) {
+function makeApp(router: express.Router, onError: (value: unknown) => void = () => undefined) {
   const app = express();
   app.use(express.json());
   app.use((req: Request & { log?: { error: () => void } }, _res, next) => {
-    req.log = { error: () => undefined, warn: () => undefined };
+    req.log = { error: (value: unknown) => onError(value), warn: () => undefined };
     next();
   });
   app.use(router);
@@ -165,7 +165,7 @@ test("friend and block list pagination rejects oversized and array-shaped parame
   try {
     const oversizedFriends = await fetch(`${server.url}/friends?limit=101`);
     assert.equal(oversizedFriends.status, 400);
-    const arrayBlocks = await fetch(`${server.url}/blocks?limit[]=10`);
+    const arrayBlocks = await fetch(`${server.url}/blocks?limit=10&limit=20`);
     assert.equal(arrayBlocks.status, 400);
   } finally {
     await server.close();
@@ -182,11 +182,12 @@ test("friend and block list endpoints return stable continuation cursors", async
     ],
     [{ id: 99, name: "Friend", username: "friend", bio: null, avatarUrl: null }],
   ], { onWhere: (condition) => friendConditions.push(condition) });
-  const friendServer = await start(makeApp(createSocialRouter({ database: friendDatabase, authenticate })));
+  let friendRouteError: unknown;
+  const friendServer = await start(makeApp(createSocialRouter({ database: friendDatabase, authenticate }), (value) => { friendRouteError = value; }));
 
   try {
     const response = await fetch(`${friendServer.url}/friends?limit=1&cursor=50`);
-    assert.equal(response.status, 200, await response.text());
+    assert.equal(response.status, 200, `Friend route error: ${JSON.stringify(friendRouteError)}`);
     const body = await response.json() as { friends: Array<{ id: number }>; nextCursor: number | null };
     assert.deepEqual(body.friends.map((user) => user.id), [99]);
     assert.equal(body.nextCursor, 49);
