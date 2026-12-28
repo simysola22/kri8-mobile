@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { db, usersTable, ideasTable } from "@workspace/db";
-import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, lt, sql } from "drizzle-orm";
 
 export interface PublicProfileUser {
   id: number;
@@ -57,7 +57,6 @@ const databaseRepository: PublicProfileRepository = {
     const conditions = [
       eq(ideasTable.userId, userId),
       eq(ideasTable.isProfileVisible, true),
-      isNull(ideasTable.parentIdeaId),
       ...(cursor === undefined ? [] : [lt(ideasTable.id, cursor)]),
     ];
     const rows = await db
