@@ -116,10 +116,30 @@ router.get("/friends", authenticate, async (req: any, res): Promise<void> => {
     const me = await getDbUser(req.clerkUserId, database);
     if (!me) { res.status(401).json({ error: "User not found" }); return; }
 
-    const rows = await database
+    const limit = req.query.limit === undefined ? 50 : parsePositiveId(req.query.limit);
+    const cursor = req.query.cursor === undefined ? undefined : parsePositiveId(req.query.cursor);
+    if (
+      limit === null || limit > 100 ||
+      (req.query.cursor !== undefined && cursor === null) ||
+      Array.isArray(req.query.limit) || Array.isArray(req.query.cursor)
+    ) {
+      res.status(400).json({ error: "Invalid pagination parameters" });
+      return;
+    }
+
+    // Bound relationship reads before hydrating user profiles. The cursor is
+    // the stable friendship primary key, so new requests do not shift pages.
+    const conditions = [or(eq(friendshipsTable.requesterId, me.id), eq(friendshipsTable.addresseeId, me.id))];
+    if (cursor !== undefined) conditions.push(lt(friendshipsTable.id, cursor) as any);
+    const pageRows = await database
       .select()
       .from(friendshipsTable)
-      .where(or(eq(friendshipsTable.requesterId, me.id), eq(friendshipsTable.addresseeId, me.id)));
+      .where(and(...conditions))
+      .orderBy(desc(friendshipsTable.id))
+      .limit(limit + 1);
+    const hasMore = pageRows.length > limit;
+    const rows = pageRows.slice(0, limit);
+    const nextCursor = hasMore ? rows[rows.length - 1]?.id ?? null : null;
 
     const userIds = new Set<number>();
     for (const r of rows) { userIds.add(r.requesterId); userIds.add(r.addresseeId); }
@@ -152,7 +172,7 @@ router.get("/friends", authenticate, async (req: any, res): Promise<void> => {
       }
     }
 
-    res.json({ friends, pendingReceived, pendingSent });
+    res.json({ friends, pendingReceived, pendingSent, nextCursor });
   } catch (err) {
     req.log.error({ err }, "Failed to list friends");
     res.status(500).json({ error: "Internal error" });
@@ -294,12 +314,32 @@ router.get("/blocks", authenticate, async (req: any, res): Promise<void> => {
   try {
     const me = await getDbUser(req.clerkUserId, database);
     if (!me) { res.status(401).json({ error: "User not found" }); return; }
-    const blocked = await database.select({ blockedId: blocksTable.blockedId }).from(blocksTable)
-      .where(eq(blocksTable.blockerId, me.id));
-    const ids = blocked.map((row) => row.blockedId);
+    const limit = req.query.limit === undefined ? 50 : parsePositiveId(req.query.limit);
+    const cursor = req.query.cursor === undefined ? undefined : parsePositiveId(req.query.cursor);
+    if (
+      limit === null || limit > 100 ||
+      (req.query.cursor !== undefined && cursor === null) ||
+      Array.isArray(req.query.limit) || Array.isArray(req.query.cursor)
+    ) {
+      res.status(400).json({ error: "Invalid pagination parameters" });
+      return;
+    }
+
+    const conditions = [eq(blocksTable.blockerId, me.id)];
+    if (cursor !== undefined) conditions.push(lt(blocksTable.id, cursor) as any);
+    const pageRows = await database.select({ id: blocksTable.id, blockedId: blocksTable.blockedId })
+      .from(blocksTable)
+      .where(and(...conditions))
+      .orderBy(desc(blocksTable.id))
+      .limit(limit + 1);
+    const hasMore = pageRows.length > limit;
+    const rows = pageRows.slice(0, limit);
+    const ids = rows.map((row) => row.blockedId);
     const users = ids.length > 0
       ? await database.select().from(usersTable).where(inArray(usersTable.id, ids))
       : [];
+    const nextCursor = hasMore ? rows[rows.length - 1]?.id ?? null : null;
+    res.setHeader("X-Next-Cursor", nextCursor === null ? "" : String(nextCursor));
     res.json(users.map(toPublic));
   } catch (err) {
     req.log.error({ err }, "Failed to list blocked users");
