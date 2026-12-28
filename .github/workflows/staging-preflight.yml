@@ -1,0 +1,134 @@
+name: Read-only staging migration preflight
+
+on:
+  push:
+    branches:
+      - codex/kri8-production-finalization
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Check anonymized staging data against migration guards
+    runs-on: ubuntu-latest
+    if: >-
+      github.actor == 'simysola22' &&
+      github.event.head_commit.message == 'ci: run read-only staging migration preflight [staging-preflight]'
+    defaults:
+      run:
+        working-directory: kri8-main/lib/db
+    env:
+      STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: kri8-main/pnpm-lock.yaml
+      - name: Install frozen dependencies
+        working-directory: kri8-main
+        run: pnpm install --frozen-lockfile
+      - name: Run read-only preflight checks
+        run: |
+          if [ -z "$STAGING_DATABASE_URL" ]; then
+            echo "STAGING_DATABASE_URL is missing."
+            exit 1
+          fi
+          node --input-type=module <<'NODE'
+          import pg from "pg";
+
+          const pool = new pg.Pool({
+            connectionString: process.env.STAGING_DATABASE_URL,
+            connectionTimeoutMillis: 10000,
+            statement_timeout: 30000,
+            options: "-c default_transaction_read_only=on",
+            max: 1,
+          });
+          const client = await pool.connect();
+          try {
+            await client.query("BEGIN READ ONLY");
+            const identity = await client.query(`
+              SELECT current_database() AS database,
+                     current_schema() AS schema,
+                     current_setting('default_transaction_read_only') AS read_only
+            `);
+            const target = identity.rows[0];
+            if (target.database !== "neondb" || target.schema !== "public" || target.read_only !== "on") {
+              throw new Error("Unexpected database identity or read-only mode; refusing to continue.");
+            }
+
+            const counts = {};
+            for (const table of ["users", "ideas", "friendships", "messages"]) {
+              const result = await client.query(`SELECT count(*)::int AS count FROM public.${table}`);
+              counts[table] = result.rows[0].count;
+            }
+
+            const checks = await client.query(`
+              SELECT
+                (SELECT count(*)::int FROM (
+                  SELECT lower(username)
+                  FROM public.users
+                  WHERE username IS NOT NULL
+                  GROUP BY lower(username)
+                  HAVING count(*) > 1
+                ) duplicates) AS duplicate_usernames,
+                (SELECT count(*)::int FROM public.friendships
+                  WHERE requester_id = addressee_id) AS self_friendships,
+                (SELECT count(*)::int FROM public.friendships
+                  WHERE status NOT IN ('pending', 'accepted', 'rejected')) AS unsupported_friendship_statuses,
+                (SELECT count(*)::int FROM (
+                  SELECT LEAST(requester_id, addressee_id), GREATEST(requester_id, addressee_id)
+                  FROM public.friendships
+                  GROUP BY LEAST(requester_id, addressee_id), GREATEST(requester_id, addressee_id)
+                  HAVING count(*) > 1
+                ) duplicate_pairs) AS duplicate_unordered_friendship_pairs,
+                (SELECT count(*)::int FROM public.users
+                  WHERE email NOT LIKE 'kri8-staging-user-%@example.invalid'
+                     OR clerk_user_id NOT LIKE 'user_staging_%'
+                     OR name NOT LIKE 'Staging User %'
+                     OR username NOT LIKE 'staging_user_%'
+                     OR bio IS NOT NULL OR avatar_url IS NOT NULL
+                     OR is_public IS DISTINCT FROM false) AS unsanitized_users,
+                (SELECT count(*)::int FROM public.ideas
+                  WHERE title NOT LIKE 'Staging idea %'
+                     OR insight IS NOT NULL OR origin IS NOT NULL
+                     OR notes IS NOT NULL OR video_editing_notes IS NOT NULL) AS unsanitized_ideas
+            `);
+            const violations = checks.rows[0];
+            const expectedCounts = { users: 10, ideas: 4, friendships: 0, messages: 0 };
+            console.log("Read-only staging identity: neondb.public");
+            console.log(`Row counts: ${JSON.stringify(counts)}`);
+            console.log(`Migration guard violations: ${JSON.stringify(violations)}`);
+            console.log("No application row values were selected or exported.");
+
+            if (JSON.stringify(counts) !== JSON.stringify(expectedCounts)) {
+              throw new Error(`Staging snapshot count mismatch; expected ${JSON.stringify(expectedCounts)}.`);
+            }
+            if (Object.values(violations).some((value) => value !== 0)) {
+              throw new Error("One or more migration preflight checks failed.");
+            }
+
+            const requiredTables = await client.query(`
+              SELECT table_name FROM information_schema.tables
+              WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+                AND table_name IN ('users','ideas','friendships','messages')
+            `);
+            if (requiredTables.rows.length !== 4) {
+              throw new Error("One or more required baseline tables are missing.");
+            }
+
+            await client.query("COMMIT");
+            console.log("PASS: all migration data guards are clear; staging remains read-only.");
+          } catch (error) {
+            await client.query("ROLLBACK");
+            throw error;
+          } finally {
+            client.release();
+            await pool.end();
+          }
+          NODE
