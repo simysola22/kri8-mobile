@@ -21,6 +21,8 @@ export const ideasTable = pgTable("ideas", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => [
+  // Primary list pagination uses a stable descending ID cursor.
+  index("idx_ideas_user_id").on(table.userId, table.id),
   // Primary list query: userId + sort by createdAt
   index("idx_ideas_user_created").on(table.userId, table.createdAt),
   // Public profile gallery: user-scoped explicit opt-in ordered by creation time
