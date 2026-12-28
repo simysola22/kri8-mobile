@@ -275,12 +275,17 @@ router.post("/me/push-token", requireAuth, validateBody(pushTokenSchema), async 
   }
 });
 
-router.delete("/me/push-token", requireAuth, async (req: any, res): Promise<void> => {
+const unregisterPushTokenSchema = z.preprocess(
+  (value) => value ?? {},
+  z.object({ token: pushTokenSchema.shape.token.optional() }).strict(),
+);
+
+router.delete("/me/push-token", requireAuth, validateBody(unregisterPushTokenSchema), async (req: any, res): Promise<void> => {
   try {
     const rows = await db.select({ id: usersTable.id }).from(usersTable)
       .where(eq(usersTable.clerkUserId, req.clerkUserId)).limit(1);
     if (!rows[0]) { res.status(204).send(); return; }
-    const token = typeof req.body?.token === "string" ? req.body.token : null;
+    const token = (req.body as { token?: string }).token ?? null;
     if (token) {
       await db.delete(pushTokensTable).where(and(
         eq(pushTokensTable.userId, rows[0].id),
