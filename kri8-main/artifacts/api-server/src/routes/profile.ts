@@ -67,6 +67,12 @@ const databaseRepository: PublicProfileRepository = {
         isUsed: ideasTable.isUsed,
       })
       .from(ideasTable)
+      // Re-check visibility in the same SQL statement as the idea read. The
+      // profile may have been made private after the route's initial lookup.
+      .innerJoin(usersTable, and(
+        eq(usersTable.id, ideasTable.userId),
+        eq(usersTable.isPublic, true),
+      ))
       .where(and(...conditions))
       .orderBy(desc(ideasTable.id))
       .limit(limit + 1);
