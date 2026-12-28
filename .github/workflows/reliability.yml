@@ -47,7 +47,7 @@ jobs:
       - name: Install frozen dependencies
         run: pnpm install --frozen-lockfile
       - name: Check k6 load-test harness syntax
-        run: node --check kri8-main/artifacts/api-server/load-tests/core-api.js
+        run: node --check artifacts/api-server/load-tests/core-api.js
 
       - name: Typecheck workspace
         run: pnpm run typecheck
