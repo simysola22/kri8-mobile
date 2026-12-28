@@ -68,7 +68,7 @@ async function apiFetchPage<T>(
   if (!response.ok) throw new Error(`API error ${response.status}: ${path}`);
   const items = await response.json() as T[];
   const rawCursor = response.headers.get('X-Next-Cursor');
-  const nextCursor = rawCursor && /^[1-9]\\d*$/.test(rawCursor) ? Number(rawCursor) : null;
+  const nextCursor = rawCursor && /^[1-9]\d*$/.test(rawCursor) ? Number(rawCursor) : null;
   return { items, nextCursor: nextCursor !== null && Number.isSafeInteger(nextCursor) ? nextCursor : null };
 }
 
