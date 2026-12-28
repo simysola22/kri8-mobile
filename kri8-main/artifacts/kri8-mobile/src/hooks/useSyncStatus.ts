@@ -39,19 +39,20 @@ export function useSyncStatus(): UseSyncStatusResult {
     refresh();
   }, [refresh]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const unsubscribeSync = subscribeSyncState((ownerId, syncing) => {
       if (ownerId === userId) setIsSyncing(syncing);
     });
+    return unsubscribeSync;
+  }, [userId]);
+
+  useEffect(() => {
     const unsubscribe = NetInfo.addEventListener((state) => {
       const online = state.isConnected === true && state.isInternetReachable === true;
       setIsOnline(online);
       refresh();
     });
-    return () => {
-      unsubscribe();
-      unsubscribeSync();
-    };
+    return unsubscribe;
   }, [refresh]);
 
   // Poll queue size while the app is active so the indicator stays accurate
