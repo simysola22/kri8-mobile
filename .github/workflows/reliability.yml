@@ -366,6 +366,40 @@ jobs:
             }
             console.log("Disposable PostgreSQL migration rehearsal passed.");
             console.log(JSON.stringify(result));
+
+            // Negative safety test: case-insensitive duplicate usernames must
+            // abort before any schema changes are committed.
+            await client.query("DROP SCHEMA public CASCADE");
+            await client.query("CREATE SCHEMA public");
+            await client.query(baseline);
+            await client.query(`
+              INSERT INTO public.users (clerk_user_id, email, username)
+              VALUES ('fixture-user-a', 'a@example.invalid', 'Kri8Owner'),
+                     ('fixture-user-b', 'b@example.invalid', 'kri8owner')
+            `);
+            let rejectedUnsafeData = false;
+            try {
+              await client.query(migration);
+            } catch (error) {
+              rejectedUnsafeData = String(error.message).includes("duplicate usernames ignoring case");
+              await client.query("ROLLBACK");
+            }
+            if (!rejectedUnsafeData) {
+              throw new Error("Migration did not reject duplicate case-insensitive usernames.");
+            }
+            const rollbackCheck = await client.query(`
+              SELECT
+                to_regclass('public.push_tokens') IS NULL AS no_partial_table,
+                NOT EXISTS (
+                  SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'ideas'
+                    AND column_name = 'is_profile_visible'
+                ) AS no_partial_column
+            `);
+            if (!rollbackCheck.rows[0].no_partial_table || !rollbackCheck.rows[0].no_partial_column) {
+              throw new Error("Failed migration left partial schema changes behind.");
+            }
+            console.log("Negative preflight test passed: duplicate usernames rejected and transaction rolled back.");
           } finally {
             await client.end();
           }
