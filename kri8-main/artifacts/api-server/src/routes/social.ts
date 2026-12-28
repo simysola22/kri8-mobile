@@ -534,7 +534,13 @@ async function sendExpoPush(userId: number, senderId: number, senderName: string
       });
 
       if (invalidTokens.length) {
-        await database.delete(pushTokensTable).where(inArray(pushTokensTable.token, invalidTokens));
+        // A token can be reassigned while an Expo request is in flight. Scope
+        // cleanup to this recipient so a stale ticket cannot delete another
+        // account's newly registered device token.
+        await database.delete(pushTokensTable).where(and(
+          eq(pushTokensTable.userId, userId),
+          inArray(pushTokensTable.token, invalidTokens),
+        ));
       }
       if (pendingReceipts.length) {
         await database.insert(pushReceiptsTable).values(pendingReceipts).onConflictDoNothing({
