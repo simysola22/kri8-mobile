@@ -2,7 +2,7 @@ import { Router, type RequestHandler } from "express";
 import { createHash } from "node:crypto";
 
 import { db, usersTable, ideasTable, idempotencyKeysTable } from "@workspace/db";
-import { eq, and, isNull, sql, desc, ilike, or, lte, lt } from "drizzle-orm";
+import { eq, and, isNull, sql, desc, ilike, or, lte, lt, ne } from "drizzle-orm";
 import { z } from "zod";
 import { requireAuth, getOrCreateUser } from "./users";
 import { validateBody } from "../middlewares/validate";
@@ -553,6 +553,7 @@ router.get("/:id/branches", authenticate, async (req: any, res): Promise<void> =
     const conditions = [
       eq(ideasTable.parentIdeaId, id),
       eq(ideasTable.userId, user.id),
+      ne(ideasTable.id, id),
       ...(cursor === undefined || cursor === null ? [] : [lt(ideasTable.id, cursor)]),
     ];
     const pageRows = await database
