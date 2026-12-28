@@ -28,7 +28,7 @@ import type { QueuedMutation } from '@/types';
 
 const BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
 
-type SyncStateListener = (isSyncing: boolean) => void;
+type SyncStateListener = (ownerId: string, isSyncing: boolean) => void;
 const syncStateListeners = new Set<SyncStateListener>();
 const activeSyncUsers = new Set<string>();
 const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -38,8 +38,8 @@ export function subscribeSyncState(listener: SyncStateListener): () => void {
   return () => syncStateListeners.delete(listener);
 }
 
-function broadcastSyncState(isSyncing: boolean): void {
-  syncStateListeners.forEach((listener) => listener(isSyncing));
+function broadcastSyncState(ownerId: string, isSyncing: boolean): void {
+  syncStateListeners.forEach((listener) => listener(ownerId, isSyncing));
 }
 
 // ── Internal sync runner (exported for background fetch use) ───
@@ -54,7 +54,7 @@ export async function runSync(
   if (queue.length === 0) return;
 
   activeSyncUsers.add(ownerId);
-  broadcastSyncState(true);
+  broadcastSyncState(ownerId, true);
   let fallbackRetryDelayMs: number | undefined;
   try {
     const token = await getToken();
@@ -125,7 +125,7 @@ export async function runSync(
     }
   } finally {
     activeSyncUsers.delete(ownerId);
-    broadcastSyncState(activeSyncUsers.size > 0);
+    broadcastSyncState(ownerId, false);
 
     // Actually schedule exponential retries while the authenticated account
     // remains active; a network-change event is not guaranteed after a 5xx.
