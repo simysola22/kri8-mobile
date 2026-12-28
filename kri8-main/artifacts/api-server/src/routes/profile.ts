@@ -32,6 +32,15 @@ export interface PublicProfileRepository {
   listIdeas(userId: number, cursor: number | undefined, limit: number): Promise<PublicIdeaPage>;
 }
 
+// Visibility is part of the data query itself, not only the preceding
+// profile lookup, so a concurrent privacy change cannot expose idea rows.
+export function publicProfileVisibilityCondition() {
+  return and(
+    eq(usersTable.id, ideasTable.userId),
+    eq(usersTable.isPublic, true),
+  );
+}
+
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
 const USERNAME_PATTERN = /^[a-z0-9_]{3,30}$/;
@@ -69,10 +78,7 @@ const databaseRepository: PublicProfileRepository = {
       .from(ideasTable)
       // Re-check visibility in the same SQL statement as the idea read. The
       // profile may have been made private after the route's initial lookup.
-      .innerJoin(usersTable, and(
-        eq(usersTable.id, ideasTable.userId),
-        eq(usersTable.isPublic, true),
-      ))
+      .innerJoin(usersTable, publicProfileVisibilityCondition())
       .where(and(...conditions))
       .orderBy(desc(ideasTable.id))
       .limit(limit + 1);
