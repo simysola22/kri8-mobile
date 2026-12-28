@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { PgDialect, type SQL } from "drizzle-orm/pg-core";
 import { createIdeasRouter } from "../src/routes/ideas.js";
 import { createSocialRouter, invalidPushTokenCleanupCondition } from "../src/routes/social.js";
-import { requireAuth } from "../src/routes/users.js";
+import { requireAuth, notBlockedFromUserCondition } from "../src/routes/users.js";
 import internalRouter, { extractInternalSecret } from "../src/routes/internal.js";
 import type { db } from "@workspace/db";
 
@@ -99,6 +99,15 @@ function fakeSelectDatabase(
 }
 
 const getTestUser = async () => ({ id: 42 }) as Awaited<ReturnType<typeof import("../src/routes/users.js").getOrCreateUser>>;
+
+test("user search excludes blocks in SQL without materializing a block list", () => {
+  const query = querySql(notBlockedFromUserCondition(42));
+  assert.match(query.sql, /NOT EXISTS/);
+  assert.match(query.sql, /user_blocks/);
+  assert.match(query.sql, /blocker_id/);
+  assert.match(query.sql, /blocked_id/);
+  assert.ok(query.params.includes(42));
+});
 
 test("invalid Expo tokens are deleted only for the original recipient account", () => {
   const query = querySql(invalidPushTokenCleanupCondition(42, ["ExpoPushToken[stale]"]));
