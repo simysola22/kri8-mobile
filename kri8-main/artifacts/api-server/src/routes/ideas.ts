@@ -154,9 +154,6 @@ router.get("/", authenticate, async (req: any, res): Promise<void> => {
     const clerkUserId = req.clerkUserId as string;
     const user = await getUser(clerkUserId, "");
 
-    // Throttled auto-mark — runs at most once per minute per user
-    autoMarkUsed(user.id, database).catch(() => {});
-
     const { search, is_used, parent_id } = req.query;
     const rawLimit = req.query.limit;
     const limit = rawLimit === undefined ? 100 : parsePositiveId(rawLimit);
@@ -179,6 +176,12 @@ router.get("/", authenticate, async (req: any, res): Promise<void> => {
       res.status(400).json({ error: "Invalid parent_id" });
       return;
     }
+
+    // Only perform the automatic date transition after the request is valid.
+    // Invalid client input must not trigger a write as a side effect of a failed read.
+    autoMarkUsed(user.id, database).catch((err) => {
+      req.log.warn({ err }, "Could not auto-mark scheduled ideas as used");
+    });
 
     const conditions: ReturnType<typeof eq>[] = [eq(ideasTable.userId, user.id) as any];
 
