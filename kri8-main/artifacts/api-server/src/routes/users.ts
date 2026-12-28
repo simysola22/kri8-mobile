@@ -29,6 +29,10 @@ export function notBlockedFromUserCondition(userId: number) {
   )`;
 }
 
+export const usernameAvailabilityQuerySchema = z.object({
+  username: z.string().trim().min(1).max(30),
+}).strict();
+
 function normalizeUsername(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
@@ -208,7 +212,12 @@ router.patch("/me", requireAuth, validateBody(profileUpdateSchema), async (req: 
 // GET /api/users/username-availability?username=
 router.get("/username-availability", requireAuth, async (req: any, res): Promise<void> => {
   try {
-    const username = normalizeUsername(req.query.username);
+    const parsedQuery = usernameAvailabilityQuerySchema.safeParse(req.query);
+    if (!parsedQuery.success) {
+      res.status(400).json({ error: "Invalid username query" });
+      return;
+    }
+    const username = normalizeUsername(parsedQuery.data.username);
     const validationError = usernameValidationError(username);
     if (validationError) {
       res.json({ available: false, username, reason: validationError });
