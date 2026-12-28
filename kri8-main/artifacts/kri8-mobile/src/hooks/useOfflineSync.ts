@@ -125,13 +125,13 @@ export async function runSync(
     }
   } finally {
     activeSyncUsers.delete(ownerId);
-    broadcastSyncState(false);
+    broadcastSyncState(activeSyncUsers.size > 0);
 
     // Actually schedule exponential retries while the authenticated account
     // remains active; a network-change event is not guaranteed after a 5xx.
     const nextRetryAt = getNextRetryAt(ownerId);
     const retryAt = nextRetryAt ?? (fallbackRetryDelayMs ? Date.now() + fallbackRetryDelayMs : undefined);
-    if (retryAt !== undefined && getCurrentUserId) {
+    if (retryAt !== undefined && getCurrentUserId && getCurrentUserId() === ownerId) {
       const existingTimer = retryTimers.get(ownerId);
       if (existingTimer) clearTimeout(existingTimer);
       const timer = setTimeout(() => {
@@ -179,7 +179,9 @@ async function replayMutation(
 export function useOfflineSync() {
   const { getToken, isSignedIn, userId } = useAuth();
   const currentUserIdRef = useRef(userId);
-  useEffect(() => { currentUserIdRef.current = userId; }, [userId]);
+  // Update during render so an account switch is visible to any in-flight
+  // queue runner before it can fetch a token or replay another user's payload.
+  currentUserIdRef.current = userId;
 
   const drainQueue = useCallback(async () => {
     if (!isSignedIn || !userId || activeSyncUsers.has(userId)) return;
