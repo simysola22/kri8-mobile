@@ -179,3 +179,16 @@ The protected Expo receipt reconciliation endpoint now applies bounded maintenan
 - Regression tests assert the SQL batch limits, deterministic ordering, and owner/token matching.
 
 The cleanup result counts use Drizzle's returned `.rows.length`, not an array `.length` on the result wrapper. The exact branch head `de88c972a71a8ca47507677d22e844eeb782ab3f` passed the complete reliability workflow in [run 52338461919](https://github.com/simysola22/kri8-mobile/actions/runs/52338461919). This does not prove the scheduled job is configured or that Expo receipt processing has been exercised against real push traffic; those remain staging/device verification gates.
+
+## Additional production hardening (2026-12-28)
+
+- User and idea search reject malformed user-search query shapes and escape SQL LIKE metacharacters so percent signs, underscores and backslashes are treated literally.
+- Unblocking takes the same per-user-pair advisory transaction lock as block and friend-request creation, preventing stale unblock requests from racing a new block.
+- The message SSE endpoint caps active streams at five per account; disconnect cleanup releases capacity. The test opens the cap, verifies a sixth request is rejected with 429, disconnects the streams and confirms a new stream can open.
+- Push-token registration is capped at 10 tokens per account and serialized with an advisory transaction lock to prevent concurrent registration from bypassing the cap.
+- Friend relationship pagination filters rejected rows in SQL before applying the cursor, preventing rejected history from consuming visible friend pages.
+- Added `idx_messages_conversation_id` on `(sender_id, receiver_id, id)` for bounded message-history ID cursors. The staging migration postflight now verifies both expressions in the canonical unordered friendship unique index.
+- PostgreSQL pool connection acquisition now times out after five seconds; API startup attaches an idle-client pool error handler. SIGTERM/SIGINT gracefully drain HTTP requests, close remaining connections after 15 seconds and close the PostgreSQL pool.
+- The Clerk frontend API proxy now runs after CORS and through the shared global rate limiter while remaining ahead of JSON body parsing.
+
+Exact branch head `3c02dbe97a19cbdbadfa9eaf6d9975bd8617877b` passed [reliability workflow run 52342523409](https://github.com/simysola22/kri8-mobile/actions/runs/52342523409). This remains branch-level verification only: the Neon staging migration has not been executed, the scheduled receipt job is not configured, and production/device/load/recovery checks remain open.
