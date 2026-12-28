@@ -24,7 +24,7 @@ function formatTime(iso: string) {
   return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-const BASE_URL = import.meta.env.BASE_URL.replace(/\/$/, "");
+const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "").replace(/\/+$/, "");
 
 /** Open one persistent SSE connection per selected conversation. Appends new
  *  messages to React Query cache instead of re-fetching the whole thread.
@@ -53,7 +53,7 @@ function useMessageSSE(myId: number | undefined, partnerId: number | undefined) 
       if (cancelled) return;
 
       const urlObj = new URL(
-        `${BASE_URL}/api/social/messages/${activePartnerId}/stream`,
+        `${API_BASE_URL}/api/social/messages/${activePartnerId}/stream`,
         window.location.href,
       );
       if (token) urlObj.searchParams.set("token", token);
@@ -167,7 +167,7 @@ export default function MessagesPage() {
       const token = await getToken();
       if (!token) throw new Error("Authentication required");
       const response = await fetch(
-        `${BASE_URL}/api/social/messages/${selectedPartner.id}?limit=50&before=${before}`,
+        `${API_BASE_URL}/api/social/messages/${selectedPartner.id}?limit=50&before=${before}`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
       if (!response.ok) throw new Error(`Could not load older messages (HTTP ${response.status})`);
@@ -237,7 +237,7 @@ export default function MessagesPage() {
       const token = await getToken();
       if (!token) throw new Error("Authentication required");
       const response = await fetch(
-        `${BASE_URL}/api/social/conversations?limit=50&cursor=${encodeURIComponent(cursor)}`,
+        `${API_BASE_URL}/api/social/conversations?limit=50&cursor=${encodeURIComponent(cursor)}`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
       if (!response.ok) throw new Error(`Could not load conversations (HTTP ${response.status})`);
