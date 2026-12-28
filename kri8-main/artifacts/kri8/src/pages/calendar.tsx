@@ -33,7 +33,7 @@ const MONTH_NAMES = [
 
 const DAY_NAMES = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 
-const BASE_URL = import.meta.env.BASE_URL.replace(/\\/$/, "");
+const BASE_URL = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 export default function CalendarPage() {
   const now = new Date();
