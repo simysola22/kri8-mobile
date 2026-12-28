@@ -200,3 +200,7 @@ The disposable PostgreSQL baseline fixture now includes only synthetic records: 
 Added a read-only k6 core API load profile and `docs/LOAD-TEST-RUNBOOK.md`. The script requires a unique synthetic Clerk session token per VU, an explicit staging confirmation and an HTTPS API origin; it shares token data between VUs and starts with a conservative staged ramp. CI syntax-checks the harness. It has not been executed because staging test accounts/tokens and an approved load window are not yet available.
 
 Exact branch head `4e2e732ec88244f2d6c52f412be57924a22f2fd3` passed [workflow run 52343947793](https://github.com/simysola22/kri8-mobile/actions/runs/52343947793), including positive data preservation, four negative migration/rollback cases, the k6 syntax check, all API regression tests and all production exports. The real Neon migration remains unapplied.
+
+## Final load-harness CI verification (2026-12-28)
+
+The k6 harness now rejects repeated session token values across VUs, preventing accidental reuse of one account from distorting per-account rate-limit measurements. CI syntax-checks the script; the full reliability workflow passed on exact branch head `7e147e34ff747551a5e00ce8a0199f938cbb7726` in [run 52344698745](https://github.com/simysola22/kri8-mobile/actions/runs/52344698745). The k6 load test itself has not been run because synthetic staging accounts/tokens and an approved load window are not yet available.
