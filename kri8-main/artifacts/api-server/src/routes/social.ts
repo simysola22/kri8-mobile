@@ -156,7 +156,7 @@ router.get("/friends", authenticate, async (req: any, res): Promise<void> => {
     // Bound relationship reads before hydrating user profiles. The cursor is
     // the stable friendship primary key, so new requests do not shift pages.
     const conditions = [or(eq(friendshipsTable.requesterId, me.id), eq(friendshipsTable.addresseeId, me.id))];
-    if (cursor !== undefined) conditions.push(lt(friendshipsTable.id, cursor) as any);
+    if (cursor !== undefined && cursor !== null) conditions.push(lt(friendshipsTable.id, cursor));
     const pageRows = await database
       .select()
       .from(friendshipsTable)
@@ -352,7 +352,7 @@ router.get("/blocks", authenticate, async (req: any, res): Promise<void> => {
     }
 
     const conditions = [eq(blocksTable.blockerId, me.id)];
-    if (cursor !== undefined) conditions.push(lt(blocksTable.id, cursor) as any);
+    if (cursor !== undefined && cursor !== null) conditions.push(lt(blocksTable.id, cursor));
     const pageRows = await database.select({ id: blocksTable.id, blockedId: blocksTable.blockedId })
       .from(blocksTable)
       .where(and(...conditions))
