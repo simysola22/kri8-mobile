@@ -79,3 +79,16 @@ It is transactional, uses `IF NOT EXISTS` for additive objects, checks for dupli
 ## Current conclusion
 
 Staging schema is behind the current Drizzle declarations in material areas. The draft reconciliation is prepared but unapplied. Production remains untouched. Staging rehearsal and production data prechecks remain release gates.
+
+
+## Automated rehearsal evidence (2026-12-28)
+
+The read-only Neon staging connectivity and schema-inventory job passed in [workflow run 52260421226](https://github.com/simysola22/kri8-mobile/actions/runs/52260421226). The disposable PostgreSQL 16 rehearsal also passed:
+
+- The baseline fixture loaded and the reconciliation migration completed, including postflight checks for required columns, indexes and integrity constraints.
+- A negative test inserted two usernames that differ only by case. The migration correctly failed during preflight, and the test verified transaction rollback left neither the new `push_tokens` table nor `ideas.is_profile_visible` column behind.
+- The full workflow also passed workspace/API/mobile typechecks, API regression tests, API/web production builds, Android/iOS/mobile-web exports, secret scanning and dependency audit.
+
+Exact tested branch head: `48d7f7c6e76e80c217601f871356c4d6b77d7bef`.
+
+**Scope limitation:** this is a disposable PostgreSQL rehearsal against a schema fixture, not an execution against Neon. The Neon job only reads schema metadata. No DDL has been applied to the Neon staging branch or production. The schema-only staging branch contains no copied production rows, so production data prechecks are still required before any production migration. The migration's transactional index creation can take locks; assess index build strategy and lock budget against real staging/production workload before rollout.
