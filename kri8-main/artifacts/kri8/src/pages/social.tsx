@@ -66,6 +66,40 @@ export default function SocialPage() {
   const friendsList = (friends as any)?.friends ?? [];
   const pendingReceived: FriendRequest[] = (friends as any)?.pendingReceived ?? [];
   const pendingSent: FriendRequest[] = (friends as any)?.pendingSent ?? [];
+  const nextCursor: number | null = (friends as any)?.nextCursor ?? null;
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const loadMoreRelationships = async () => {
+    if (nextCursor === null || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const response = await fetch(`/api/social/friends?limit=50&cursor=${nextCursor}`, {
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) throw new Error(`Request failed (${response.status})`);
+      const page = await response.json() as {
+        friends: UserPublic[];
+        pendingReceived: FriendRequest[];
+        pendingSent: FriendRequest[];
+        nextCursor: number | null;
+      };
+      queryClient.setQueryData(getListFriendsQueryKey(), (current: any) => ({
+        friends: [...(current?.friends ?? []), ...page.friends],
+        pendingReceived: [...(current?.pendingReceived ?? []), ...page.pendingReceived],
+        pendingSent: [...(current?.pendingSent ?? []), ...page.pendingSent],
+        nextCursor: page.nextCursor,
+      }));
+    } catch (error) {
+      toast({
+        title: "Couldn't load more connections",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const { data: searchResults = [] } = useSearchUsers(
     { q: debouncedQuery },
@@ -302,6 +336,13 @@ export default function SocialPage() {
             </Card>
           </TabsContent>
         </Tabs>
+        {nextCursor !== null && (
+          <div className="flex justify-center">
+            <Button variant="outline" onClick={loadMoreRelationships} disabled={loadingMore}>
+              {loadingMore ? "Loading…" : "Load more connections"}
+            </Button>
+          </div>
+        )}
       </div>
     </AppLayout>
   );
