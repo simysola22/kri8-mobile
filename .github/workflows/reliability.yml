@@ -297,3 +297,77 @@ jobs:
           path: kri8-main/lib/db/staging-schema-inventory.json
           if-no-files-found: error
           retention-days: 7
+
+
+  migration-rehearsal:
+    name: Rehearse schema migration on disposable PostgreSQL
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kri8_migration_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kri8_migration_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: kri8-main/lib/db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: kri8-main/pnpm-lock.yaml
+      - name: Install frozen dependencies
+        working-directory: kri8-main
+        run: pnpm install --frozen-lockfile
+      - name: Apply staging baseline and rehearse migration in disposable database
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/kri8_migration_test
+        run: |
+          node --input-type=module <<'NODE'
+          import pg from "pg";
+          import { readFile } from "node:fs/promises";
+
+          const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+          await client.connect();
+          try {
+            const baseline = await readFile("migrations/test-fixtures/0000_staging_baseline.sql", "utf8");
+            const migration = await readFile("migrations/0001_reconcile_current_schema_staging.sql", "utf8");
+            await client.query(baseline);
+            await client.query(migration);
+
+            const checks = await client.query(`
+              SELECT
+                to_regclass('public.push_tokens') IS NOT NULL AS push_tokens,
+                to_regclass('public.push_receipts') IS NOT NULL AS push_receipts,
+                to_regclass('public.user_blocks') IS NOT NULL AS user_blocks,
+                to_regclass('public.idempotency_keys') IS NOT NULL AS idempotency_keys,
+                EXISTS (
+                  SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'ideas'
+                    AND column_name = 'is_profile_visible'
+                ) AS profile_visibility
+            `);
+            const result = checks.rows[0];
+            if (Object.values(result).some((value) => value !== true)) {
+              throw new Error(`Migration verification failed: ${JSON.stringify(result)}`);
+            }
+            console.log("Disposable PostgreSQL migration rehearsal passed.");
+            console.log(JSON.stringify(result));
+          } finally {
+            await client.end();
+          }
+          NODE
+
