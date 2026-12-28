@@ -5,7 +5,7 @@ import express, { type Request, type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
 import { PgDialect, type SQL } from "drizzle-orm/pg-core";
 import { createIdeasRouter } from "../src/routes/ideas.js";
-import { createSocialRouter, invalidPushTokenCleanupCondition } from "../src/routes/social.js";
+import { createSocialRouter, conversationListQuery, invalidPushTokenCleanupCondition } from "../src/routes/social.js";
 import { requireAuth, notBlockedFromUserCondition } from "../src/routes/users.js";
 import internalRouter, { extractInternalSecret } from "../src/routes/internal.js";
 import type { db } from "@workspace/db";
@@ -111,6 +111,18 @@ test("user search excludes blocks in SQL without materializing a block list", ()
   assert.match(query.sql, /blocker_id/);
   assert.match(query.sql, /blocked_id/);
   assert.ok(query.params.includes(42));
+});
+
+test("conversation list fetches one latest message per accepted friend instead of ranking all history", () => {
+  const query = querySql(conversationListQuery(42));
+  assert.match(query.sql, /FROM friendships/);
+  assert.match(query.sql, /status = 'accepted'/);
+  assert.match(query.sql, /CROSS JOIN LATERAL/);
+  assert.match(query.sql, /ORDER BY created_at DESC, id DESC\s+LIMIT 1/);
+  assert.match(query.sql, /LEFT JOIN LATERAL/);
+  assert.match(query.sql, /is_read = false/);
+  assert.doesNotMatch(query.sql, /DISTINCT ON/);
+  assert.ok(query.params.filter((value) => value === 42).length >= 4);
 });
 
 test("invalid Expo tokens are deleted only for the original recipient account", () => {
