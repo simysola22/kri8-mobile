@@ -60,9 +60,13 @@ function fakeSelectDatabase(
           return {
             where(condition: SQL) {
               options.onWhere?.(condition);
-              return {
+              const query = {
+                orderBy() {
+                  return query;
+                },
                 limit: async () => rows[call++] ?? [],
               };
+              return query;
             },
           };
         },
