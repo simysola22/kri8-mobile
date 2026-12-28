@@ -166,3 +166,16 @@ GitHub Actions now runs the reliability workflow on pushes to the working branch
 
 
 The reliability workflow scans reachable repository history with Gitleaks and gates the full dependency tree on high-severity advisories. The latest full audit has no high/critical/moderate findings and no production advisories; one low-severity `esbuild` advisory remains. It affects the esbuild package's own Windows `--servedir` development server, not the Vite or `tsx` workflows Kri8 uses. We keep the compatible 0.27.3 toolchain rather than force 0.28.1 across Vite/Drizzle dependencies; reassess when their upstream ranges support the patched version.
+
+
+## Bounded internal maintenance (2026-12-28)
+
+The protected Expo receipt reconciliation endpoint now applies bounded maintenance on every invocation:
+
+- Expired push receipts are deleted in deterministic oldest-first batches capped at 1,000 rows.
+- Expired idempotency keys are deleted in deterministic oldest-first batches capped at 1,000 rows.
+- Pending receipt polling is limited to receipts within the 30-day retention window and a maximum of 1,000 rows per invocation.
+- Invalid Expo device tokens are deleted with one batched SQL statement, matched on both token and original user ID so a token re-registered to another account is not removed.
+- Regression tests assert the SQL batch limits, deterministic ordering, and owner/token matching.
+
+The cleanup result counts use Drizzle's returned `.rows.length`, not an array `.length` on the result wrapper. The exact branch head `de88c972a71a8ca47507677d22e844eeb782ab3f` passed the complete reliability workflow in [run 52338461919](https://github.com/simysola22/kri8-mobile/actions/runs/52338461919). This does not prove the scheduled job is configured or that Expo receipt processing has been exercised against real push traffic; those remain staging/device verification gates.
