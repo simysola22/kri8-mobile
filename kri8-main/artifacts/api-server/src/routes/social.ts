@@ -155,7 +155,10 @@ router.get("/friends", authenticate, async (req: any, res): Promise<void> => {
 
     // Bound relationship reads before hydrating user profiles. The cursor is
     // the stable friendship primary key, so new requests do not shift pages.
-    const conditions = [or(eq(friendshipsTable.requesterId, me.id), eq(friendshipsTable.addresseeId, me.id))];
+    const conditions = [
+      or(eq(friendshipsTable.requesterId, me.id), eq(friendshipsTable.addresseeId, me.id)),
+      inArray(friendshipsTable.status, ["accepted", "pending"]),
+    ];
     if (cursor !== undefined && cursor !== null) conditions.push(lt(friendshipsTable.id, cursor));
     const pageRows = await database
       .select()
