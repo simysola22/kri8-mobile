@@ -276,7 +276,7 @@ export default function IdeaDetail() {
             <div className="flex items-center gap-2">
               <GitBranch className="h-4 w-4 text-primary" />
               <h3 className="font-bold text-sm tracking-widest uppercase text-primary">Branches</h3>
-              <Badge variant="secondary" className="h-5 px-1.5 text-xs">{branchList.length}</Badge>
+              <Badge variant="secondary" className="h-5 px-1.5 text-xs">{idea.branchCount}</Badge>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               {branchList.map((branch: any) => (
