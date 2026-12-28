@@ -756,7 +756,7 @@ test("invalid receipt token cleanup is one batched delete scoped to original own
   assert.match(query.sql, /DELETE FROM push_tokens AS token/);
   assert.match(query.sql, /USING \(VALUES/);
   assert.match(query.sql, /token\.token = stale\.token_value/);
-  assert.match(query.sql, /token\\.user_id = stale\\.user_id/);
+  assert.match(query.sql, /token\.user_id = stale\.user_id/);
   assert.match(query.sql, /RETURNING token\.id/);
   assert.ok(query.params.includes("ExpoPushToken[stale-a]"));
   assert.ok(query.params.includes("ExpoPushToken[stale-b]"));
