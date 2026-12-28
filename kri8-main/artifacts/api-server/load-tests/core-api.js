@@ -38,11 +38,13 @@ export function setup() {
   if (!Number.isSafeInteger(targetVUs) || targetVUs < 1) {
     fail("K6_VUS must be a positive integer");
   }
-  if (!Array.isArray(tokens) || tokens.length < targetVUs) {
+  if (!tokens || typeof tokens.length !== "number" || tokens.length < targetVUs) {
     fail("KRI8_TEST_TOKENS_FILE must contain at least one unique test-user token per target VU");
   }
-  if (tokens.slice(0, targetVUs).some((token) => typeof token !== "string" || token.length < 20)) {
-    fail("Every test-user token must be a non-empty Clerk session token");
+  for (let index = 0; index < targetVUs; index += 1) {
+    if (typeof tokens[index] !== "string" || tokens[index].length < 20) {
+      fail("Every test-user token must be a non-empty Clerk session token");
+    }
   }
   return {};
 }
