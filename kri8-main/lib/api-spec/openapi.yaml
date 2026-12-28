@@ -366,16 +366,35 @@ paths:
     get:
       operationId: listBranches
       tags: [ideas]
-      summary: List all branches of an idea
+      summary: List a page of direct child branches for an idea
       parameters:
         - name: id
           in: path
           required: true
           schema:
             type: integer
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
       responses:
         "200":
-          description: List of branches
+          description: Page of direct child branches; nested branches are loaded from each child's own branch endpoint
+          headers:
+            X-Next-Cursor:
+              description: ID cursor for the next page; empty when no more pages remain
+              schema:
+                type: string
           content:
             application/json:
               schema:
