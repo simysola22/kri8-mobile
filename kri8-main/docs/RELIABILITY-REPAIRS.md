@@ -192,3 +192,11 @@ The cleanup result counts use Drizzle's returned `.rows.length`, not an array `.
 - The Clerk frontend API proxy now runs after CORS and through the shared global rate limiter while remaining ahead of JSON body parsing.
 
 Exact branch head `3c02dbe97a19cbdbadfa9eaf6d9975bd8617877b` passed [reliability workflow run 52342523409](https://github.com/simysola22/kri8-mobile/actions/runs/52342523409). This remains branch-level verification only: the Neon staging migration has not been executed, the scheduled receipt job is not configured, and production/device/load/recovery checks remain open.
+
+## Migration data-preservation and load-test preparation (2026-12-28)
+
+The disposable PostgreSQL baseline fixture now includes only synthetic records: two users, three ideas (including a parent/child branch), one accepted friendship and one message. The rehearsal verifies those records survive the additive migration and that the new profile visibility column defaults to false. Negative preflight coverage now independently tests case-insensitive duplicate usernames, self-friendships, unsupported friendship statuses and duplicate unordered friendship pairs; every rejected migration must roll back without leaving the new table or column.
+
+Added a read-only k6 core API load profile and `docs/LOAD-TEST-RUNBOOK.md`. The script requires a unique synthetic Clerk session token per VU, an explicit staging confirmation and an HTTPS API origin; it shares token data between VUs and starts with a conservative staged ramp. CI syntax-checks the harness. It has not been executed because staging test accounts/tokens and an approved load window are not yet available.
+
+Exact branch head `4e2e732ec88244f2d6c52f412be57924a22f2fd3` passed [workflow run 52343947793](https://github.com/simysola22/kri8-mobile/actions/runs/52343947793), including positive data preservation, four negative migration/rollback cases, the k6 syntax check, all API regression tests and all production exports. The real Neon migration remains unapplied.
