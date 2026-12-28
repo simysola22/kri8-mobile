@@ -378,15 +378,18 @@ router.get("/calendar", authenticate, async (req: any, res): Promise<void> => {
     const clerkUserId = req.clerkUserId as string;
     const user = await getUser(clerkUserId, "");
 
-    const month = String(req.query.month ?? "");
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
-      res.status(400).json({ error: "month must be YYYY-MM" }); return;
+    const month = req.query.month;
+    if (typeof month !== "string" || !/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      res.status(400).json({ error: "month must be a valid YYYY-MM string" }); return;
     }
 
-    const [year, mo] = month.split("-").map(Number);
-    const start = `${year}-${String(mo).padStart(2, "0")}-01`;
-    const endDate = new Date(year, mo, 0);
-    const end = endDate.toISOString().split("T")[0];
+    const start = `${month}-01`;
+    // Parse the ISO date instead of Date(year, month, day), which silently
+    // remaps years 0001–0099 to 1901–1999 in JavaScript.
+    const endDate = new Date(`${start}T00:00:00.000Z`);
+    endDate.setUTCMonth(endDate.getUTCMonth() + 1);
+    endDate.setUTCDate(0);
+    const end = endDate.toISOString().slice(0, 10);
 
     const ideas = await database
       .select()
