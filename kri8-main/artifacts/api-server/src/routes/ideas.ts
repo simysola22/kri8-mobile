@@ -101,10 +101,6 @@ export function ideaSearchPattern(query: string): string {
   return "%" + escaped + "%";
 }
 
-function parsePositiveId(value: unknown): number | null {");
-  return "%" + escaped + "%";
-}
-
 function parsePositiveId(value: unknown): number | null {
   if (typeof value !== "string" || !/^[1-9]\d*$/.test(value)) return null;
   const parsed = Number(value);
