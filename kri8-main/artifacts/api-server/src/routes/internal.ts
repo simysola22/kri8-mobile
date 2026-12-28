@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { timingSafeEqual } from "node:crypto";
 import { db, pushReceiptsTable, pushTokensTable, idempotencyKeysTable } from "@workspace/db";
-import { and, asc, eq, inArray, lt } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 
 const router = Router();
 const RECEIPT_DELAY_MS = 15 * 60 * 1000;
@@ -17,6 +17,36 @@ function secretMatches(provided: string | undefined, expected: string): boolean 
   const left = Buffer.from(provided);
   const right = Buffer.from(expected);
   return left.length === right.length && timingSafeEqual(left, right);
+}
+
+/** Delete at most one bounded batch of expired receipt rows per scheduler run. */
+export function expiredReceiptCleanupQuery(cutoff: Date, limit = RECEIPT_BATCH_SIZE) {
+  return sql`WITH expired AS (
+    SELECT id
+    FROM push_receipts
+    WHERE created_at < ${cutoff}
+    ORDER BY created_at ASC, id ASC
+    LIMIT ${limit}
+  )
+  DELETE FROM push_receipts AS receipt
+  USING expired
+  WHERE receipt.id = expired.id
+  RETURNING receipt.id`;
+}
+
+/** Keep idempotency-key retention cleanup bounded as the table grows. */
+export function expiredIdempotencyCleanupQuery(cutoff: Date, limit = RECEIPT_BATCH_SIZE) {
+  return sql`WITH expired AS (
+    SELECT id
+    FROM idempotency_keys
+    WHERE created_at < ${cutoff}
+    ORDER BY created_at ASC, id ASC
+    LIMIT ${limit}
+  )
+  DELETE FROM idempotency_keys AS idempotency
+  USING expired
+  WHERE idempotency.id = expired.id
+  RETURNING idempotency.id`;
 }
 
 // POST /api/internal/push-receipts/process
@@ -39,13 +69,11 @@ router.post("/push-receipts/process", async (req, res): Promise<void> => {
 
   try {
     const staleCutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const expired = await db.delete(pushReceiptsTable)
-      .where(lt(pushReceiptsTable.createdAt, staleCutoff))
-      .returning({ id: pushReceiptsTable.id });
+    // Maintenance is deliberately bounded: a large historical backlog must
+    // not turn one scheduled invocation into an unbounded DELETE/RETURNING.
+    const expired = await db.execute(expiredReceiptCleanupQuery(staleCutoff));
     const idempotencyCutoff = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000);
-    const expiredIdempotencyKeys = await db.delete(idempotencyKeysTable)
-      .where(lt(idempotencyKeysTable.createdAt, idempotencyCutoff))
-      .returning({ id: idempotencyKeysTable.id });
+    const expiredIdempotencyKeys = await db.execute(expiredIdempotencyCleanupQuery(idempotencyCutoff));
 
     const cutoff = new Date(Date.now() - RECEIPT_DELAY_MS);
     const pending = await db.select({
@@ -53,7 +81,7 @@ router.post("/push-receipts/process", async (req, res): Promise<void> => {
       token: pushReceiptsTable.token,
       userId: pushReceiptsTable.userId,
     }).from(pushReceiptsTable)
-      .where(lt(pushReceiptsTable.createdAt, cutoff))
+      .where(and(gte(pushReceiptsTable.createdAt, staleCutoff), lt(pushReceiptsTable.createdAt, cutoff)))
       .orderBy(asc(pushReceiptsTable.createdAt))
       .limit(RECEIPT_BATCH_SIZE);
 
@@ -61,8 +89,8 @@ router.post("/push-receipts/process", async (req, res): Promise<void> => {
       res.json({
         processed: 0,
         invalidTokensRemoved: 0,
-        expiredReceiptsRemoved: expired.length,
-        expiredIdempotencyKeysRemoved: expiredIdempotencyKeys.length,
+        expiredReceiptsRemoved: expired.rows.length,
+        expiredIdempotencyKeysRemoved: expiredIdempotencyKeys.rows.length,
         waiting: 0,
       });
       return;
