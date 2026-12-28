@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { PgDialect, type SQL } from "drizzle-orm/pg-core";
 import { createIdeasRouter } from "../src/routes/ideas.js";
 import { createSocialRouter, conversationListQuery, invalidPushTokenCleanupCondition, parseConversationCursor } from "../src/routes/social.js";
-import { requireAuth, notBlockedFromUserCondition, unregisterPushTokenSchema, usernameAvailabilityQuerySchema } from "../src/routes/users.js";
+import { requireAuth, notBlockedFromUserCondition, unregisterPushTokenSchema, usernameAvailabilityQuerySchema, parseUserSearchTerm, userSearchPattern } from "../src/routes/users.js";
 import internalRouter, { extractInternalSecret, expiredIdempotencyCleanupQuery, expiredReceiptCleanupQuery, invalidReceiptTokenCleanupQuery } from "../src/routes/internal.js";
 import type { db } from "@workspace/db";
 
@@ -117,6 +117,15 @@ test("push-token removal accepts an empty body but rejects malformed tokens and 
   assert.equal(unregisterPushTokenSchema.safeParse({ token: "ExpoPushToken[valid]" }).success, true);
   assert.equal(unregisterPushTokenSchema.safeParse({ token: "not-a-token" }).success, false);
   assert.equal(unregisterPushTokenSchema.safeParse({ token: "ExpoPushToken[valid]", userId: 99 }).success, false);
+});
+
+test("user search rejects non-string parameters and escapes LIKE metacharacters", () => {
+  assert.equal(parseUserSearchTerm(undefined), "");
+  assert.equal(parseUserSearchTerm("  creator  "), "creator");
+  assert.equal(parseUserSearchTerm(["one", "two"]), null);
+  assert.equal(parseUserSearchTerm({ nested: "value" }), null);
+  assert.equal(parseUserSearchTerm("x".repeat(61)), null);
+  assert.equal(userSearchPattern("a%b_c\\\\d"), "%a\\\\%b\\\\_c\\\\\\\\d%");
 });
 
 test("user search excludes blocks in SQL without materializing a block list", () => {
