@@ -602,7 +602,7 @@ test("a branch cannot be created under another user's idea", async () => {
 
 test("SSE connections are capped per account and released when clients disconnect", async () => {
   const rows: unknown[][] = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     rows.push([{ id: 42, clerkUserId: testClerkId, isPublic: true }]);
     rows.push([]);
     rows.push([{ id: 1 }]);
@@ -621,6 +621,12 @@ test("SSE connections are capped per account and released when clients disconnec
     assert.equal(rejected.status, 429);
     assert.equal(rejected.headers.get("retry-after"), "60");
     assert.deepEqual(await rejected.json(), { error: "Too many active message streams" });
+
+    await Promise.all(streams.map((response) => response.body?.cancel()));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const reopened = await fetch(`${server.url}/messages/13/stream`);
+    assert.equal(reopened.status, 200, "a disconnected stream must release its account slot");
+    streams.push(reopened);
   } finally {
     await Promise.all(streams.map((response) => response.body?.cancel()));
     await server.close();
