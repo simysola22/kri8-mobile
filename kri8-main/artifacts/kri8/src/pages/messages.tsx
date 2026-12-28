@@ -93,6 +93,11 @@ export default function MessagesPage() {
   const [selectedPartner, setSelectedPartner] = useState<UserPublic | null>(null);
   const [messageText, setMessageText] = useState("");
   const [extraConversations, setExtraConversations] = useState<Conversation[]>([]);
+  const [olderMessages, setOlderMessages] = useState<Message[]>([]);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [hasLoadedOlderPage, setHasLoadedOlderPage] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const [olderMessagesError, setOlderMessagesError] = useState<string | null>(null);
   const [hasMoreConversations, setHasMoreConversations] = useState(false);
   const [loadingMoreConversations, setLoadingMoreConversations] = useState(false);
   const [loadMoreConversationsError, setLoadMoreConversationsError] = useState<string | null>(null);
@@ -129,10 +134,53 @@ export default function MessagesPage() {
   useMessageSSE(myId, selectedPartner?.id);
 
   const sendMessage = useSendMessage();
+  const messageList = Array.from(
+    new Map([...olderMessages, ...(messages as Message[])].map((message) => [message.id, message])).values(),
+  ).sort((a, b) => a.id - b.id);
+
+  useEffect(() => {
+    setOlderMessages([]);
+    setHasOlderMessages(false);
+    setHasLoadedOlderPage(false);
+    setLoadingOlderMessages(false);
+    setOlderMessagesError(null);
+  }, [selectedPartner?.id]);
+
+  useEffect(() => {
+    if (!hasLoadedOlderPage) setHasOlderMessages((messages as Message[]).length === 50);
+  }, [messages, hasLoadedOlderPage]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messageList.length]);
+
+  const loadOlderMessages = async () => {
+    if (!selectedPartner || loadingOlderMessages || !hasOlderMessages || messageList.length === 0) return;
+    const before = messageList[0].id;
+    setLoadingOlderMessages(true);
+    setOlderMessagesError(null);
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Authentication required");
+      const response = await fetch(
+        `${BASE_URL}/api/social/messages/${selectedPartner.id}?limit=50&before=${before}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (!response.ok) throw new Error(`Could not load older messages (HTTP ${response.status})`);
+      const page = await response.json() as Message[];
+      setOlderMessages((current) => {
+        const byId = new Map(current.map((message) => [message.id, message]));
+        for (const message of page) byId.set(message.id, message);
+        return [...byId.values()].sort((a, b) => a.id - b.id);
+      });
+      setHasLoadedOlderPage(true);
+      setHasOlderMessages(page.length === 50);
+    } catch (error) {
+      setOlderMessagesError(error instanceof Error ? error.message : "Could not load older messages.");
+    } finally {
+      setLoadingOlderMessages(false);
+    }
+  };
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
@@ -295,14 +343,22 @@ export default function MessagesPage() {
 
                 {/* Messages */}
                 <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                  {hasOlderMessages && !msgsLoading && (
+                    <div className="flex flex-col items-center gap-2 pb-2">
+                      <Button variant="outline" size="sm" className="border-white/15" onClick={() => void loadOlderMessages()} disabled={loadingOlderMessages}>
+                        {loadingOlderMessages ? "Loading older messages…" : "Load older messages"}
+                      </Button>
+                      {olderMessagesError && <p className="text-xs text-destructive">{olderMessagesError}</p>}
+                    </div>
+                  )}
                   {msgsLoading ? (
                     <div className="text-center text-sm text-muted-foreground py-8">Loading messages…</div>
-                  ) : (messages as Message[]).length === 0 ? (
+                  ) : messageList.length === 0 ? (
                     <div className="text-center text-sm text-muted-foreground py-8">
                       Start the conversation!
                     </div>
                   ) : (
-                    (messages as Message[]).map(msg => {
+                    messageList.map(msg => {
                       const isMine = msg.senderId === myId;
                       return (
                         <div key={msg.id} className={cn("flex", isMine ? "justify-end" : "justify-start")}>
