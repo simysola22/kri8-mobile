@@ -58,7 +58,29 @@ function parsePositiveId(value: unknown): number | null {
 // Build the conversation list from accepted friendships, fetching only the latest
 // message per partner. The previous DISTINCT ON query ranked the user's entire
 // message history before discarding all but one row per conversation.
-export function conversationListQuery(userId: number) {
+export interface ConversationCursor {
+  createdAt: string;
+  id: number;
+}
+
+export function parseConversationCursor(value: unknown): ConversationCursor | null {
+  if (typeof value !== "string") return null;
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)~([1-9]\d*)$/.exec(value);
+  if (!match) return null;
+  const timestamp = new Date(match[1]);
+  const id = Number(match[2]);
+  if (
+    Number.isNaN(timestamp.getTime()) ||
+    timestamp.toISOString() !== match[1] ||
+    !Number.isSafeInteger(id)
+  ) return null;
+  return { createdAt: match[1], id };
+}
+
+export function conversationListQuery(userId: number, limit = 51, cursor?: ConversationCursor) {
+  const cursorClause = cursor
+    ? sql`WHERE (latest.created_at, latest.id) < (${cursor.createdAt}::timestamptz, ${cursor.id})`
+    : sql``;
   return sql`SELECT
     friendship.partner_id,
     latest.id,
@@ -734,12 +756,29 @@ router.get("/conversations", authenticate, async (req: any, res): Promise<void> 
     const me = await getDbUser(req.clerkUserId, database);
     if (!me) { res.status(401).json({ error: "User not found" }); return; }
 
-    const rawConvos = await database.execute(conversationListQuery(me.id));
+    const limit = req.query.limit === undefined ? 50 : parsePositiveId(req.query.limit);
+    const cursor = req.query.cursor === undefined ? undefined : parseConversationCursor(req.query.cursor);
+    if (
+      limit === null || limit > 100 ||
+      (req.query.cursor !== undefined && cursor === null) ||
+      Array.isArray(req.query.limit) || Array.isArray(req.query.cursor)
+    ) {
+      res.status(400).json({ error: "Invalid pagination parameters" });
+      return;
+    }
+
+    const rawConvos = await database.execute(conversationListQuery(me.id, limit + 1, cursor ?? undefined));
     const rows = rawConvos.rows as Array<{
       partner_id: number; id: number; sender_id: number; receiver_id: number;
       content: string; is_read: boolean; created_at: Date; unread_count: string;
     }>;
-    const visibleRows = rows;
+    const hasMore = rows.length > limit;
+    const visibleRows = rows.slice(0, limit);
+    const lastRow = visibleRows[visibleRows.length - 1];
+    const nextCursor = hasMore && lastRow
+      ? `${new Date(lastRow.created_at).toISOString()}~${lastRow.id}`
+      : null;
+    res.setHeader("X-Next-Cursor", nextCursor ?? "");
     const partnerIds = visibleRows.map(r => r.partner_id);
     const partnerUsers = partnerIds.length > 0
       ? await database.select().from(usersTable).where(inArray(usersTable.id, partnerIds))
