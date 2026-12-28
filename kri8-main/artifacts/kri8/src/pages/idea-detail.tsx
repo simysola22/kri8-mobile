@@ -37,7 +37,6 @@ export default function IdeaDetail() {
   const { toast } = useToast();
   const { getToken, userId } = useAuth();
   const activeBranchKey = `${userId ?? "anonymous"}:${id ?? ""}`;
-  const activeExtraBranches = branchDataKey === activeBranchKey ? extraBranches : [];
   
   const { data: idea, isLoading } = useGetIdea(Number(id), {
     query: { enabled: !!id, queryKey: getGetIdeaQueryKey(Number(id)) }
@@ -48,6 +47,7 @@ export default function IdeaDetail() {
   });
   const [extraBranches, setExtraBranches] = useState<any[]>([]);
   const [branchDataKey, setBranchDataKey] = useState("");
+  const activeExtraBranches = branchDataKey === activeBranchKey ? extraBranches : [];
   const [hasMoreBranches, setHasMoreBranches] = useState(false);
   const [loadingMoreBranches, setLoadingMoreBranches] = useState(false);
   const [loadMoreBranchesError, setLoadMoreBranchesError] = useState<string | null>(null);
