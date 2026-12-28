@@ -8,7 +8,7 @@ import { useState, useEffect, useLayoutEffect, useCallback } from 'react';
 import { useAuth } from '@clerk/expo';
 import NetInfo from '@react-native-community/netinfo';
 import { getQueueSize, getPausedQueue } from '@/stores/offlineQueue';
-import { subscribeSyncState } from './useOfflineSync';
+import { isSyncActive, subscribeSyncState } from './useOfflineSync';
 
 export type SyncStatus = 'synced' | 'syncing' | 'pending' | 'offline' | 'attention';
 
@@ -35,7 +35,7 @@ export function useSyncStatus(): UseSyncStatusResult {
   useLayoutEffect(() => {
     // Switch queue counters before paint so a new account never sees the
     // previous account's pending or paused work.
-    setIsSyncing(false);
+    setIsSyncing(userId ? isSyncActive(userId) : false);
     refresh();
   }, [refresh]);
 
