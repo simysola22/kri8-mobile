@@ -7,7 +7,7 @@ import { PgDialect, type SQL } from "drizzle-orm/pg-core";
 import { createIdeasRouter } from "../src/routes/ideas.js";
 import { createSocialRouter, conversationListQuery, invalidPushTokenCleanupCondition, parseConversationCursor } from "../src/routes/social.js";
 import { requireAuth, notBlockedFromUserCondition, unregisterPushTokenSchema, usernameAvailabilityQuerySchema } from "../src/routes/users.js";
-import internalRouter, { extractInternalSecret } from "../src/routes/internal.js";
+import internalRouter, { extractInternalSecret, expiredIdempotencyCleanupQuery, expiredReceiptCleanupQuery } from "../src/routes/internal.js";
 import type { db } from "@workspace/db";
 
 const testClerkId = "test-clerk-user";
@@ -649,6 +649,28 @@ test("only a pending friend request addressed to the caller can be answered", as
     await server.close();
   }
 });
+test("scheduled cleanup SQL deletes expired rows in bounded deterministic batches", () => {
+  const cutoff = new Date("2026-01-01T00:00:00.000Z");
+  const receiptQuery = querySql(expiredReceiptCleanupQuery(cutoff));
+  assert.match(receiptQuery.sql, /WITH expired AS/);
+  assert.match(receiptQuery.sql, /FROM push_receipts/);
+  assert.match(receiptQuery.sql, /ORDER BY created_at ASC, id ASC/);
+  assert.match(receiptQuery.sql, /LIMIT/);
+  assert.match(receiptQuery.sql, /DELETE FROM push_receipts AS receipt/);
+  assert.match(receiptQuery.sql, /RETURNING receipt\.id/);
+  assert.ok(receiptQuery.params.includes(1000));
+  assert.ok(receiptQuery.params.includes(cutoff));
+
+  const idempotencyQuery = querySql(expiredIdempotencyCleanupQuery(cutoff, 250));
+  assert.match(idempotencyQuery.sql, /WITH expired AS/);
+  assert.match(idempotencyQuery.sql, /FROM idempotency_keys/);
+  assert.match(idempotencyQuery.sql, /LIMIT/);
+  assert.match(idempotencyQuery.sql, /DELETE FROM idempotency_keys AS idempotency/);
+  assert.match(idempotencyQuery.sql, /RETURNING idempotency\.id/);
+  assert.ok(idempotencyQuery.params.includes(250));
+  assert.ok(idempotencyQuery.params.includes(cutoff));
+});
+
 test("internal scheduler accepts Bearer and fallback secret headers", () => {
   assert.equal(extractInternalSecret("Bearer test-only-secret", undefined), "test-only-secret");
   assert.equal(extractInternalSecret("bearer test-only-secret", undefined), "test-only-secret");
