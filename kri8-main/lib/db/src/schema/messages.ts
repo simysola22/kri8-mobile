@@ -14,6 +14,8 @@ export const messagesTable = pgTable("messages", {
   index("idx_messages_conversation").on(table.senderId, table.receiverId, table.createdAt),
   // Latest-message lateral lookup sorts by createdAt and ID for deterministic ties.
   index("idx_messages_conversation_latest").on(table.senderId, table.receiverId, table.createdAt, table.id),
+  // Message history pages sort and cursor by ID within a sender/recipient pair.
+  index("idx_messages_conversation_id").on(table.senderId, table.receiverId, table.id),
   // Unread-count lookup is scoped to one sender/recipient pair.
   index("idx_messages_unread_conversation").on(table.receiverId, table.senderId, table.isRead),
   index("idx_messages_unread").on(table.receiverId, table.isRead),
