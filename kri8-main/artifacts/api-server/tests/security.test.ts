@@ -5,7 +5,7 @@ import express, { type Request, type RequestHandler } from "express";
 import type { AddressInfo } from "node:net";
 import { PgDialect, type SQL } from "drizzle-orm/pg-core";
 import { createIdeasRouter } from "../src/routes/ideas.js";
-import { createSocialRouter } from "../src/routes/social.js";
+import { createSocialRouter, invalidPushTokenCleanupCondition } from "../src/routes/social.js";
 import { requireAuth } from "../src/routes/users.js";
 import internalRouter, { extractInternalSecret } from "../src/routes/internal.js";
 import type { db } from "@workspace/db";
@@ -99,6 +99,14 @@ function fakeSelectDatabase(
 }
 
 const getTestUser = async () => ({ id: 42 }) as Awaited<ReturnType<typeof import("../src/routes/users.js").getOrCreateUser>>;
+
+test("invalid Expo tokens are deleted only for the original recipient account", () => {
+  const query = querySql(invalidPushTokenCleanupCondition(42, ["ExpoPushToken[stale]"]));
+  assert.match(query.sql, /"push_tokens"\."user_id"/);
+  assert.match(query.sql, /"push_tokens"\."token"/);
+  assert.ok(query.params.includes(42));
+  assert.ok(query.params.includes("ExpoPushToken[stale]"));
+});
 
 test("protected API routes reject requests without a Clerk identity", async () => {
   const router = express.Router();
