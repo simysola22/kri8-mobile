@@ -4,7 +4,8 @@
  * Exposes the current background sync state so UI can show subtle indicators.
  * Reads from the offlineQueue and listens to network changes.
  */
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback } from 'react';
+import { useAuth } from '@clerk/expo';
 import NetInfo from '@react-native-community/netinfo';
 import { getQueueSize, getPausedQueue } from '@/stores/offlineQueue';
 import { subscribeSyncState } from './useOfflineSync';
@@ -20,19 +21,28 @@ export interface UseSyncStatusResult {
 }
 
 export function useSyncStatus(): UseSyncStatusResult {
+  const { userId } = useAuth();
   const [isOnline, setIsOnline] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   const [pausedCount, setPausedCount] = useState(0);
 
   const refresh = useCallback(() => {
-    setPendingCount(getQueueSize());
-    setPausedCount(getPausedQueue().length);
-  }, []);
+    setPendingCount(userId ? getQueueSize(userId) : 0);
+    setPausedCount(userId ? getPausedQueue(userId).length : 0);
+  }, [userId]);
+
+  useLayoutEffect(() => {
+    // Switch queue counters before paint so a new account never sees the
+    // previous account's pending or paused work.
+    setIsSyncing(false);
+    refresh();
+  }, [refresh]);
 
   useEffect(() => {
-    refresh();
-    const unsubscribeSync = subscribeSyncState(setIsSyncing);
+    const unsubscribeSync = subscribeSyncState((ownerId, syncing) => {
+      if (ownerId === userId) setIsSyncing(syncing);
+    });
     const unsubscribe = NetInfo.addEventListener((state) => {
       const online = state.isConnected === true && state.isInternetReachable === true;
       setIsOnline(online);
