@@ -152,7 +152,7 @@ export default function CalendarPage() {
           <div className="flex items-center gap-4 text-sm text-muted-foreground">
             <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-blue-400 inline-block" />Created</span>
             <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-primary inline-block" />Scheduled</span>
-            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />Published</span>
+            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />Published ideas loaded</span>
           </div>
         </div>
 
@@ -257,11 +257,11 @@ export default function CalendarPage() {
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex justify-between items-center">
-                  <span className="text-sm text-muted-foreground">Ideas this month</span>
+                  <span className="text-sm text-muted-foreground">Ideas loaded</span>
                   <Badge variant="outline" className="border-white/20">{calendarIdeas.length}</Badge>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-sm text-muted-foreground">Days with ideas</span>
+                  <span className="text-sm text-muted-foreground">Days represented</span>
                   <Badge variant="outline" className="border-white/20">{totalOnCalendar}</Badge>
                 </div>
                 <div className="flex justify-between items-center">
