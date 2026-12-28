@@ -99,6 +99,26 @@ function fakeSelectDatabase(
 
 const getTestUser = async () => ({ id: 42 }) as Awaited<ReturnType<typeof import("../src/routes/users.js").getOrCreateUser>>;
 
+test("invalid idea-list queries do not trigger automatic idea updates", async () => {
+  let updateCalled = false;
+  const database = fakeSelectDatabase([[]], {
+    onUpdate: () => { updateCalled = true; },
+  });
+  const server = await start(makeApp(createIdeasRouter({
+    database,
+    authenticate,
+    getUser: getTestUser,
+  })));
+
+  try {
+    const response = await fetch(`${server.url}/?limit=0`);
+    assert.equal(response.status, 400);
+    assert.equal(updateCalled, false);
+  } finally {
+    await server.close();
+  }
+});
+
 test("cross-user idea reads are rejected and the SQL ownership condition is present", async () => {
   let where: SQL | undefined;
   const database = fakeSelectDatabase([[]], {
