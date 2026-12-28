@@ -31,7 +31,7 @@ Prioritize data safety, authentication, core creator workflows, and recoverabili
 - [ ] **Database migration has not been applied or proven on staging.**
   - Required: provision/identify staging DB; take a restorable backup/snapshot; run the documented duplicate, invalid friendship, username collision, orphan branch, cross-owner parent and cycle checks; resolve findings without silently deleting or renaming user data; apply normal Drizzle migration; run migration verification and app smoke tests.
   - Do not use `push-force`. Do not run this against production without explicit approval and a verified backup/rollback plan.
-- [ ] **Migration rollback/recovery procedure is not yet demonstrated.**
+- [x] **Recursive idea deletion now has a cycle guard.** The delete CTE tracks visited IDs so a corrupted legacy parent cycle cannot recurse indefinitely. Regression coverage added; the pre-migration cycle audit remains required.\n- [ ] **Migration rollback/recovery procedure is not yet demonstrated.**
   - Required: document the exact migration artifact, backup identifier, restore procedure, compatibility window and recovery owner; rehearse restore in staging.
 
 ### P1 — Core API and runtime reliability
@@ -88,4 +88,4 @@ Kri8 is not release-ready until all P0 items and P1 items have evidence recorded
 
 ## Change log
 
-- 2026-12-28: Created tracker from the current reliability audit. Corrected the reliability workflow so it tests the triggering branch/commit rather than hard-coding the prior repair branch. Added push/PR triggers and Android/iOS/mobile-web export checks.
+- 2026-12-28: Created tracker from the current reliability audit. Corrected the reliability workflow so it tests the triggering branch/commit rather than hard-coding the prior repair branch. Added push/PR triggers and Android/iOS/mobile-web export checks. Added explicit code comments for the single-instance rate-limit and process-local SSE constraints. Added a cycle guard to recursive idea deletion and a regression test for legacy/corrupt branch cycles.
