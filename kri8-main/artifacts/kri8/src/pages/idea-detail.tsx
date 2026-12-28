@@ -29,7 +29,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
 
-const BASE_URL = import.meta.env.BASE_URL.replace(/\/$/, "");
+const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "").replace(/\/+$/, "");
 
 export default function IdeaDetail() {
   const { id } = useParams<{ id: string }>();
@@ -75,7 +75,7 @@ export default function IdeaDetail() {
       const token = await getToken();
       if (!token) throw new Error("Authentication required");
       const response = await fetch(
-        `${BASE_URL}/api/ideas/${idea.id}/branches?limit=50&cursor=${cursor}`,
+        `${API_BASE_URL}/api/ideas/${idea.id}/branches?limit=50&cursor=${cursor}`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
       if (!response.ok) throw new Error(`Could not load branches (HTTP ${response.status})`);
