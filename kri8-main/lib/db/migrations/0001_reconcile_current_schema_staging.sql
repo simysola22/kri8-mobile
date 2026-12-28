@@ -207,7 +207,7 @@ BEGIN
       ('idx_ideas_user_created_date_id', '(user_id, created_date, id)'),
       ('idx_ideas_user_used_date_id', '(user_id, used_date, id)'),
       ('idx_ideas_user_custom_date_id', '(user_id, custom_date, id)'),
-      ('friendships_pair_unique', 'least(requester_id, addressee_id)'),
+      ('friendships_pair_unique', 'least(requester_id, addressee_id), greatest(requester_id, addressee_id)'),
       ('idx_friendships_requester_id', '(requester_id, id)'),
       ('idx_friendships_addressee_id', '(addressee_id, id)'),
       ('idx_messages_conversation_latest', '(sender_id, receiver_id, created_at, id)'),
