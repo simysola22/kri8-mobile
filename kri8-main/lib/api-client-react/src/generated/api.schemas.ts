@@ -169,6 +169,7 @@ export interface FriendsList {
   friends: UserPublic[];
   pendingReceived: FriendRequest[];
   pendingSent: FriendRequest[];
+  nextCursor: number | null;
 }
 
 export type FriendRequestResponseStatus = typeof FriendRequestResponseStatus[keyof typeof FriendRequestResponseStatus];
