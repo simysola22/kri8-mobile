@@ -367,6 +367,32 @@ jobs:
             if (Object.values(result).some((value) => value !== true)) {
               throw new Error(`Migration verification failed: ${JSON.stringify(result)}`);
             }
+            const preserved = await client.query(`
+              SELECT
+                (SELECT count(*) = 2 FROM public.users) AS users_preserved,
+                (SELECT count(*) = 3 FROM public.ideas) AS ideas_preserved,
+                (SELECT count(*) = 1 FROM public.friendships) AS friendships_preserved,
+                (SELECT count(*) = 1 FROM public.messages) AS messages_preserved,
+                EXISTS (
+                  SELECT 1 FROM public.ideas
+                  WHERE id = 2 AND user_id = 1 AND parent_idea_id = 1
+                    AND is_profile_visible = false
+                ) AS branch_and_visibility_preserved,
+                EXISTS (
+                  SELECT 1 FROM public.friendships
+                  WHERE requester_id = 1 AND addressee_id = 2 AND status = 'accepted'
+                ) AS friendship_preserved,
+                EXISTS (
+                  SELECT 1 FROM public.messages
+                  WHERE sender_id = 1 AND receiver_id = 2
+                    AND content = 'Synthetic migration fixture message'
+                ) AS message_preserved
+            `);
+            if (Object.values(preserved.rows[0]).some((value) => value !== true)) {
+              throw new Error(`Migration data-preservation verification failed: ${JSON.stringify(preserved.rows[0])}`);
+            }
+            console.log("Synthetic baseline data-preservation checks passed.");
+            console.log(JSON.stringify(preserved.rows[0]));
             console.log("Disposable PostgreSQL migration rehearsal passed.");
             console.log(JSON.stringify(result));
 
