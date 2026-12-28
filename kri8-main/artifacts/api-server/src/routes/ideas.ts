@@ -341,6 +341,18 @@ router.get("/calendar", authenticate, async (req: any, res): Promise<void> => {
       res.status(400).json({ error: "month must be a valid YYYY-MM string" }); return;
     }
 
+    const rawLimit = req.query.limit;
+    const limit = rawLimit === undefined ? 200 : parsePositiveId(rawLimit);
+    const cursor = req.query.cursor === undefined ? undefined : parsePositiveId(req.query.cursor);
+    if (
+      limit === null || limit > 500 ||
+      (req.query.cursor !== undefined && cursor === null) ||
+      Array.isArray(rawLimit) || Array.isArray(req.query.cursor)
+    ) {
+      res.status(400).json({ error: "Invalid calendar pagination parameters" });
+      return;
+    }
+
     const start = `${month}-01`;
     // Parse the ISO date instead of Date(year, month, day), which silently
     // remaps years 0001–0099 to 1901–1999 in JavaScript.
@@ -349,22 +361,26 @@ router.get("/calendar", authenticate, async (req: any, res): Promise<void> => {
     endDate.setUTCDate(0);
     const end = endDate.toISOString().slice(0, 10);
 
-    const ideas = await database
+    const conditions = [
+      eq(ideasTable.userId, user.id),
+      sql`(
+        (${ideasTable.createdDate} >= ${start} AND ${ideasTable.createdDate} <= ${end})
+        OR (${ideasTable.usedDate} >= ${start} AND ${ideasTable.usedDate} <= ${end})
+        OR (${ideasTable.customDate} >= ${start} AND ${ideasTable.customDate} <= ${end})
+      )`,
+      ...(cursor === undefined || cursor === null ? [] : [lt(ideasTable.id, cursor)]),
+    ];
+    const pageRows = await database
       .select()
       .from(ideasTable)
-      .where(
-        and(
-          eq(ideasTable.userId, user.id),
-          sql`(
-            (${ideasTable.createdDate} >= ${start} AND ${ideasTable.createdDate} <= ${end})
-            OR (${ideasTable.usedDate} >= ${start} AND ${ideasTable.usedDate} <= ${end})
-            OR (${ideasTable.customDate} >= ${start} AND ${ideasTable.customDate} <= ${end})
-          )`,
-        ),
-      )
-      .orderBy(desc(ideasTable.createdAt));
-
-    res.json(ideas.map(serializeIdea));
+      .where(and(...conditions))
+      .orderBy(desc(ideasTable.id))
+      .limit(limit + 1);
+    const hasMore = pageRows.length > limit;
+    const page = pageRows.slice(0, limit);
+    const nextCursor = hasMore ? page[page.length - 1]?.id ?? null : null;
+    res.setHeader("X-Next-Cursor", nextCursor === null ? "" : String(nextCursor));
+    res.json(page.map(serializeIdea));
   } catch (err) {
     req.log.error({ err }, "Failed to get calendar ideas");
     res.status(500).json({ error: "Internal server error" });
