@@ -7,7 +7,7 @@ import { PgDialect, type SQL } from "drizzle-orm/pg-core";
 import { createIdeasRouter } from "../src/routes/ideas.js";
 import { createSocialRouter, conversationListQuery, invalidPushTokenCleanupCondition, parseConversationCursor } from "../src/routes/social.js";
 import { requireAuth, notBlockedFromUserCondition, unregisterPushTokenSchema, usernameAvailabilityQuerySchema } from "../src/routes/users.js";
-import internalRouter, { extractInternalSecret, expiredIdempotencyCleanupQuery, expiredReceiptCleanupQuery } from "../src/routes/internal.js";
+import internalRouter, { extractInternalSecret, expiredIdempotencyCleanupQuery, expiredReceiptCleanupQuery, invalidReceiptTokenCleanupQuery } from "../src/routes/internal.js";
 import type { db } from "@workspace/db";
 
 const testClerkId = "test-clerk-user";
@@ -669,6 +669,22 @@ test("scheduled cleanup SQL deletes expired rows in bounded deterministic batche
   assert.match(idempotencyQuery.sql, /RETURNING idempotency\.id/);
   assert.ok(idempotencyQuery.params.includes(250));
   assert.ok(idempotencyQuery.params.includes(cutoff));
+});
+
+test("invalid receipt token cleanup is one batched delete scoped to original owners", () => {
+  const query = querySql(invalidReceiptTokenCleanupQuery([
+    { token: "ExpoPushToken[stale-a]", userId: 42 },
+    { token: "ExpoPushToken[stale-b]", userId: 77 },
+  ]));
+  assert.match(query.sql, /DELETE FROM push_tokens AS token/);
+  assert.match(query.sql, /USING \(VALUES/);
+  assert.match(query.sql, /token\.token = stale\.token_value/);
+  assert.match(query.sql, /token\.user_id = stale\.user_id/);
+  assert.match(query.sql, /RETURNING token\.id/);
+  assert.ok(query.params.includes("ExpoPushToken[stale-a]"));
+  assert.ok(query.params.includes("ExpoPushToken[stale-b]"));
+  assert.ok(query.params.includes(42));
+  assert.ok(query.params.includes(77));
 });
 
 test("internal scheduler accepts Bearer and fallback secret headers", () => {
