@@ -1,11 +1,12 @@
 import http from "k6/http";
 import { check, fail, sleep } from "k6";
 import { Trend } from "k6/metrics";
+import { SharedArray } from "k6/data";
 
 const targetVUs = Number(__ENV.K6_VUS || "100");
 const apiBaseUrl = (__ENV.KRI8_API_BASE_URL || "").replace(/\/+$/, "");
 const tokenFile = __ENV.KRI8_TEST_TOKENS_FILE || "";
-const tokens = tokenFile ? JSON.parse(open(tokenFile)) : [];
+const tokens = new SharedArray("kri8-staging-test-tokens", () => tokenFile ? JSON.parse(open(tokenFile)) : []);
 
 const coreApiLatency = new Trend("kri8_core_api_latency", true);
 const ramp10 = Math.max(1, Math.ceil(targetVUs * 0.1));
@@ -43,13 +44,13 @@ export function setup() {
   if (tokens.slice(0, targetVUs).some((token) => typeof token !== "string" || token.length < 20)) {
     fail("Every test-user token must be a non-empty Clerk session token");
   }
-  return { tokens };
+  return {};
 }
 
-export default function (data) {
+export default function () {
   // One distinct Clerk account per VU avoids testing the per-account limiter
   // instead of the API's multi-user behavior.
-  const token = data.tokens[__VU - 1];
+  const token = tokens[__VU - 1];
   const endpoints = [
     { path: "/api/users/me", name: "current_user" },
     { path: "/api/ideas?limit=50", name: "ideas_page" },
