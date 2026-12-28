@@ -92,3 +92,12 @@ The read-only Neon staging connectivity and schema-inventory job passed in [work
 Exact tested branch head: `48d7f7c6e76e80c217601f871356c4d6b77d7bef`.
 
 **Scope limitation:** this is a disposable PostgreSQL rehearsal against a schema fixture, not an execution against Neon. The Neon job only reads schema metadata. No DDL has been applied to the Neon staging branch or production. The schema-only staging branch contains no copied production rows, so production data prechecks are still required before any production migration. The migration's transactional index creation can take locks; assess index build strategy and lock budget against real staging/production workload before rollout.
+
+
+## Synthetic migration fixture and integrity rejection coverage (2026-12-28)
+
+The disposable PostgreSQL fixture now seeds synthetic records only (two users, three ideas including one parent/child pair, one accepted friendship and one message). After applying the migration, CI verifies row counts, ownership/parent relationship, friendship/message contents and the safe false default for `ideas.is_profile_visible`.
+
+The same workflow then rebuilds the baseline for four independent negative preflight scenarios: duplicate usernames ignoring case, self-friendship rows, unsupported friendship statuses and duplicate unordered friendship pairs. Each case must raise the expected preflight error and leave neither `push_tokens` nor `ideas.is_profile_visible` behind after rollback.
+
+This remains a disposable PostgreSQL rehearsal. The Neon branch is still schema-only, and no Neon or production DDL has been executed. Exact branch head `4e2e732ec88244f2d6c52f412be57924a22f2fd3` passed [workflow run 52343947793](https://github.com/simysola22/kri8-mobile/actions/runs/52343947793).
