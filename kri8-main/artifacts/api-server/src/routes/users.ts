@@ -33,6 +33,23 @@ export const usernameAvailabilityQuerySchema = z.object({
   username: z.string().trim().min(1).max(30),
 }).strict();
 
+/** Reject repeated/object-shaped search parameters instead of coercing them to "[object Object]". */
+export function parseUserSearchTerm(value: unknown): string | null {
+  if (value === undefined) return "";
+  if (typeof value !== "string") return null;
+  const query = value.trim();
+  return query.length <= 60 ? query : null;
+}
+
+/** Treat SQL LIKE metacharacters as literal user input. */
+export function userSearchPattern(query: string): string {
+  const escaped = query.replace(/[\\%_]/g, "\\export const usernameAvailabilityQuerySchema = z.object({
+  username: z.string().trim().min(1).max(30),
+}).strict();
+");
+  return `%${escaped}%`;
+}
+
 function normalizeUsername(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
@@ -311,12 +328,12 @@ router.delete("/me/push-token", requireAuth, validateBody(unregisterPushTokenSch
 // GET /api/users/search?q=
 router.get("/search", requireAuth, searchLimiter, async (req: any, res): Promise<void> => {
   try {
-    const q = String(req.query.q ?? "").trim();
-    if (q.length > 60 || Array.isArray(req.query.q)) {
-      res.status(400).json({ error: "Search query must be 60 characters or fewer" });
+    const q = parseUserSearchTerm(req.query.q);
+    if (q === null) {
+      res.status(400).json({ error: "Search query must be a single string of 60 characters or fewer" });
       return;
     }
-    if (!q || q.length < 2) {
+    if (q.length < 2) {
       res.json([]);
       return;
     }
@@ -330,8 +347,8 @@ router.get("/search", requireAuth, searchLimiter, async (req: any, res): Promise
       .where(
         and(
           or(
-            ilike(usersTable.name, `%${q}%`),
-            ilike(usersTable.username, `%${q}%`),
+            ilike(usersTable.name, userSearchPattern(q)),
+            ilike(usersTable.username, userSearchPattern(q)),
           ),
           eq(usersTable.isPublic, true),
           myId !== undefined ? ne(usersTable.id, myId) : undefined,
