@@ -385,6 +385,8 @@ test("branch pages return bounded direct children scoped to the current owner", 
     assert.ok(query.params.includes(77));
     assert.ok(query.params.includes(42));
     assert.ok(query.params.includes(80));
+    const invalid = await fetch(`${server.url}/77/branches?limit=1&limit=2`);
+    assert.equal(invalid.status, 400);
   } finally {
     await server.close();
   }
