@@ -92,6 +92,7 @@ jobs:
       - name: Scan tracked ZIP archives for secrets
         run: |
           set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
           ARCHIVE_ROOT="$(mktemp -d)"
           ARCHIVES="$(git ls-files '*.zip')"
           if [ -z "$ARCHIVES" ]; then
