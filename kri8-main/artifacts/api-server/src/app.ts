@@ -90,7 +90,12 @@ app.use(
 // Clerk proxy must be mounted before express.json()
 app.use(CLERK_PROXY_PATH, clerkProxyMiddleware());
 
-app.use(cors({ credentials: true, origin: buildCorsOrigin() }));
+app.use(cors({
+  credentials: true,
+  origin: buildCorsOrigin(),
+  // Cursor headers are read by browser clients hosted on a separate origin.
+  exposedHeaders: ["X-Next-Cursor"],
+}));
 
 // EventSource (SSE) cannot send custom headers.  In cross-origin deployments
 // (e.g. Vercel frontend → Render backend) the browser session cookie won't
