@@ -275,7 +275,7 @@ router.post("/me/push-token", requireAuth, validateBody(pushTokenSchema), async 
   }
 });
 
-const unregisterPushTokenSchema = z.preprocess(
+export const unregisterPushTokenSchema = z.preprocess(
   (value) => value ?? {},
   z.object({ token: pushTokenSchema.shape.token.optional() }).strict(),
 );
