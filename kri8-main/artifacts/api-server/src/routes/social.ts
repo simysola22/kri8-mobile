@@ -479,6 +479,15 @@ router.post("/messages/:userId", authenticate, validateBody(sendMessageSchema), 
   }
 });
 
+// Keep token cleanup tied to the account that received the failed ticket.
+// Expo responses can arrive after a device token has been reassigned.
+export function invalidPushTokenCleanupCondition(userId: number, tokens: string[]) {
+  return and(
+    eq(pushTokensTable.userId, userId),
+    inArray(pushTokensTable.token, tokens),
+  );
+}
+
 // Best-effort Expo push delivery. Messaging must still succeed if Expo is unavailable.
 async function sendExpoPush(userId: number, senderId: number, senderName: string, message: string, messageId: number, database: typeof db) {
   try {
@@ -537,10 +546,9 @@ async function sendExpoPush(userId: number, senderId: number, senderName: string
         // A token can be reassigned while an Expo request is in flight. Scope
         // cleanup to this recipient so a stale ticket cannot delete another
         // account's newly registered device token.
-        await database.delete(pushTokensTable).where(and(
-          eq(pushTokensTable.userId, userId),
-          inArray(pushTokensTable.token, invalidTokens),
-        ));
+        await database.delete(pushTokensTable).where(
+          invalidPushTokenCleanupCondition(userId, invalidTokens),
+        );
       }
       if (pendingReceipts.length) {
         await database.insert(pushReceiptsTable).values(pendingReceipts).onConflictDoNothing({
