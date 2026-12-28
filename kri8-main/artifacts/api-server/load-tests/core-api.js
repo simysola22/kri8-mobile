@@ -3,7 +3,7 @@ import { check, fail, sleep } from "k6";
 import { Trend } from "k6/metrics";
 
 const targetVUs = Number(__ENV.K6_VUS || "100");
-const apiBaseUrl = (__ENV.KRI8_API_BASE_URL || "").replace(/\\/+$/, "");
+const apiBaseUrl = (__ENV.KRI8_API_BASE_URL || "").replace(/\/+$/, "");
 const tokenFile = __ENV.KRI8_TEST_TOKENS_FILE || "";
 const tokens = tokenFile ? JSON.parse(open(tokenFile)) : [];
 
