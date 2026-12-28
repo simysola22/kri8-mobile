@@ -1,41 +1,32 @@
-# Staging schema drift assessment — 2026-12-28
+# Kri8 staging schema drift assessment — 2026-12-28
 
 ## Scope and evidence
 
-Read-only inventory captured by GitHub Actions workflow run 388 from the Neon staging connection. Artifact: `kri8-staging-schema-inventory`. Inventory timestamp: 2026-12-28T08:15:17Z.
+Read-only inventory captured by GitHub Actions workflow run 388 from the Neon staging connection. Artifact: `kri8-staging-schema-inventory`. Inventory timestamp: `2026-12-28T08:15:17.262Z`.
 
-The inventory contains 4 application tables, 37 columns, 19 indexes, 37 reported constraints, and 4 sequences. It contains schema metadata only; no application rows were queried or exported.
+The inventory contains four application tables: `users`, `ideas`, `friendships`, and `messages`. It records their columns, indexes, constraints, and sequences. It contains schema metadata only; no application rows were queried or exported.
 
 The current Drizzle schema entry point exports eight modules: users, ideas, friendships, messages, push tokens, push receipts, blocks, and idempotency keys.
 
-**Important:** this is staging-only evidence. It does not establish that production has identical schema drift. No migration SQL has been generated or applied.
+The owner confirmed the Neon staging branch was created as a child of the production branch using the schema-only option. It is intended to represent the production schema at branch creation time without copying production records. Treat it as a structural baseline, not a production-data rehearsal.
 
-## Confirmed table/column drift
+## Confirmed drift against current Drizzle declarations
 
-Present in current Drizzle schema but absent from the staging inventory:
-- `push_tokens`
-- `push_receipts`
-- `user_blocks`
-- `idempotency_keys`
-- `ideas.is_profile_visible`
+### Missing tables and column
 
-The staging inventory has only `users`, `ideas`, `friendships`, and `messages`.
+- Missing table: `push_tokens`
+- Missing table: `push_receipts`
+- Missing table: `user_blocks`
+- Missing table: `idempotency_keys`
+- Missing column: `ideas.is_profile_visible boolean NOT NULL DEFAULT false`
 
-## Index drift against current Drizzle declarations
+### Missing indexes
 
-### users
-Missing:
+Users:
 - `users_username_lower_unique` on `lower(username)`
+- Existing `users_username_unique` is case-sensitive and does not replace lower(username) uniqueness.
 
-Existing:
-- primary key
-- unique `clerk_user_id`
-- unique `username`
-
-The existing case-sensitive username unique index is not a substitute for the case-insensitive lower(username) index.
-
-### ideas
-Missing current declarations:
+Ideas:
 - `idx_ideas_user_id`
 - `idx_ideas_profile_id`
 - `idx_ideas_profile_gallery`
@@ -44,42 +35,47 @@ Missing current declarations:
 - `idx_ideas_user_used_date_id`
 - `idx_ideas_user_custom_date_id`
 
-Existing staging indexes include older date indexes named `idx_ideas_custom_date` and `idx_ideas_used_date`, as well as `idx_ideas_user_created`, `idx_ideas_user_used`, `idx_ideas_parent`, and `idx_ideas_automark`. Do not create replacements until their definitions and query coverage have been reviewed; similarly named or overlapping indexes are not automatically equivalent.
+Existing idea indexes include `idx_ideas_user_created`, `idx_ideas_user_used`, `idx_ideas_parent`, `idx_ideas_custom_date`, `idx_ideas_used_date`, and `idx_ideas_automark`. Some overlap in leading columns but do not all provide the new cursor/order keys. Do not delete existing indexes until query plans and workload are reviewed.
 
-### friendships
-Missing current declarations:
-- `friendships_pair_unique` using LEAST/GREATEST requester/addressee IDs
+Friendships:
+- `friendships_pair_unique` on LEAST/GREATEST requester/addressee IDs
 - `idx_friendships_requester_id`
 - `idx_friendships_addressee_id`
 
-Existing `unique_friendship` is directional and does not replace the pair-order-independent uniqueness rule.
+Existing `unique_friendship` enforces directional uniqueness only and does not prevent a reverse-direction duplicate.
 
-### messages
-Missing current declarations:
+Messages:
 - `idx_messages_conversation_latest`
 - `idx_messages_unread_conversation`
 
-### push_tokens, push_receipts, user_blocks, idempotency_keys
-Their tables and all associated indexes are absent from the inventory.
+The four missing tables and their declared indexes are included in the migration draft.
 
-## Constraint drift
+### Missing integrity constraints
 
-Staging has foreign keys and primary keys for the four existing tables. It does not show the current Drizzle checks:
 - `friendships_no_self`
 - `friendships_valid_status`
 
-It also does not show the current case-insensitive username uniqueness rule. New tables' foreign keys and uniqueness constraints cannot exist while those tables are absent.
+The inventory shows primary keys and foreign keys on existing tables. It also represents NOT NULL attributes as generated check constraints in its constraint listing; those are not application-level CHECK constraints.
 
-## Migration safety decisions
+## Draft migration
+
+A draft SQL reconciliation has been committed at:
+
+`kri8-main/lib/db/migrations/0001_reconcile_current_schema_staging.sql`
+
+It is transactional, uses `IF NOT EXISTS` for additive objects, checks for duplicate normalized usernames and invalid/duplicate friendship pairs before adding unique/check constraints, and validates the new friendship checks. It does not drop or rewrite existing tables or indexes.
+
+**This SQL is a draft, not authorization to execute.** It has not been applied to staging or production. Before execution, confirm the target database, verify current index definitions by catalog (not names alone), and run data prechecks against the actual target. Because staging was created schema-only, its empty-data checks cannot prove production data satisfies the new unique constraints.
+
+## Safety decisions and next gates
 
 1. Do not run `drizzle-kit push` or `push-force` against staging or production as a substitute for a reviewed migration.
-2. Do not apply any DDL until the intended target baseline is confirmed and data-impact prechecks are written.
-3. Review unique-index preconditions (duplicate normalized usernames; duplicate unordered friendship pairs) before adding constraints.
-4. Review existing index overlap and actual query plans before adding indexes.
-5. Add missing tables/columns/constraints/indexes through explicit, ordered, staging-only SQL after review.
-6. Verify constraints, indexes, sequences, and application regression tests after staging rehearsal.
-7. Production migration remains a separate, explicitly approved operation with backup and rollback/recovery plan.
+2. Confirm staging remains the intended production child and has not diverged since inventory capture.
+3. Run the draft migration against staging only after explicit owner approval.
+4. Re-capture and compare schema metadata after staging rehearsal; test API regression flows against staging.
+5. Before production, run duplicate/data-integrity prechecks against production itself, take and verify a recoverable backup, assess lock duration and index build strategy, and prepare a maintenance/rollback plan.
+6. Keep production migration as a separate explicitly approved operation.
 
 ## Current conclusion
 
-The staging schema is behind the current Drizzle declarations in several material areas. This is a genuine release blocker for a safe migration rehearsal, but not yet a reason to modify any database. First establish whether the staging branch was created from the intended production baseline and confirm its schema-only clone semantics; then build and review a staged migration plan.
+Staging schema is behind the current Drizzle declarations in material areas. The draft reconciliation is prepared but unapplied. Production remains untouched. Staging rehearsal and production data prechecks remain release gates.
