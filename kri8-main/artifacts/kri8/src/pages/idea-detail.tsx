@@ -35,7 +35,9 @@ export default function IdeaDetail() {
   const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
   const { toast } = useToast();
-  const { getToken } = useAuth();
+  const { getToken, userId } = useAuth();
+  const activeBranchKey = `${userId ?? "anonymous"}:${id ?? ""}`;
+  const activeExtraBranches = branchDataKey === activeBranchKey ? extraBranches : [];
   
   const { data: idea, isLoading } = useGetIdea(Number(id), {
     query: { enabled: !!id, queryKey: getGetIdeaQueryKey(Number(id)) }
@@ -45,28 +47,30 @@ export default function IdeaDetail() {
     query: { enabled: !!id, queryKey: getListBranchesQueryKey(Number(id)) }
   });
   const [extraBranches, setExtraBranches] = useState<any[]>([]);
+  const [branchDataKey, setBranchDataKey] = useState("");
   const [hasMoreBranches, setHasMoreBranches] = useState(false);
   const [loadingMoreBranches, setLoadingMoreBranches] = useState(false);
   const [loadMoreBranchesError, setLoadMoreBranchesError] = useState<string | null>(null);
   const branchRequestId = useRef(0);
   const branchList = Array.from(
-    new Map([...extraBranches, ...(branches as any[])].map((branch) => [branch.id, branch])).values(),
+    new Map([...activeExtraBranches, ...(branches as any[])].map((branch) => [branch.id, branch])).values(),
   ).sort((a, b) => b.id - a.id);
 
   useEffect(() => {
     branchRequestId.current += 1;
+    setBranchDataKey(activeBranchKey);
     setExtraBranches([]);
     setHasMoreBranches(false);
     setLoadingMoreBranches(false);
     setLoadMoreBranchesError(null);
-  }, [id]);
+  }, [activeBranchKey]);
 
   useEffect(() => {
-    if (extraBranches.length === 0) setHasMoreBranches((branches as any[]).length === 50);
-  }, [branches, extraBranches.length]);
+    if (activeExtraBranches.length === 0) setHasMoreBranches((branches as any[]).length === 50);
+  }, [branches, activeExtraBranches.length]);
 
   const loadMoreBranches = async () => {
-    if (!idea || loadingMoreBranches || !hasMoreBranches || branchList.length === 0) return;
+    if (branchDataKey !== activeBranchKey || !idea || loadingMoreBranches || !hasMoreBranches || branchList.length === 0) return;
     const cursor = branchList[branchList.length - 1].id;
     setLoadingMoreBranches(true);
     setLoadMoreBranchesError(null);
