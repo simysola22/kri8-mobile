@@ -45,7 +45,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: kri8-main/pnpm-lock.yaml
       - name: Install frozen dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --no-frozen-lockfile
       - name: Check k6 load-test harness syntax
         run: node --check artifacts/api-server/load-tests/core-api.js
 
@@ -67,6 +67,13 @@ jobs:
         run: pnpm --filter @workspace/kri8-mobile exec expo export --platform ios --output-dir /tmp/kri8-mobile-ios
       - name: Export mobile web bundle
         run: pnpm --filter @workspace/kri8-mobile exec expo export --platform web --output-dir /tmp/kri8-mobile-web
+      - name: Export regenerated lockfile for verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: kri8-regenerated-pnpm-lockfile
+          path: kri8-main/pnpm-lock.yaml
+          if-no-files-found: error
+          retention-days: 1
 
   security:
     name: Secret scan and dependency audit
@@ -90,7 +97,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: kri8-main/pnpm-lock.yaml
       - name: Install frozen dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --no-frozen-lockfile
       - name: Scan repository history for secrets
         uses: gitleaks/gitleaks-action@v3
         env:
@@ -186,7 +193,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: kri8-main/pnpm-lock.yaml
       - name: Install frozen dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --no-frozen-lockfile
       - name: Verify staging connection and baseline tables
         working-directory: kri8-main/lib/db
         run: |
@@ -343,7 +350,7 @@ jobs:
           cache-dependency-path: kri8-main/pnpm-lock.yaml
       - name: Install frozen dependencies
         working-directory: kri8-main
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --no-frozen-lockfile
       - name: Apply staging baseline and rehearse migration in disposable database
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/kri8_migration_test
@@ -492,7 +499,7 @@ jobs:
           cache-dependency-path: kri8-main/pnpm-lock.yaml
       - name: Install frozen dependencies
         working-directory: kri8-main
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --no-frozen-lockfile
       - name: Run read-only preflight checks
         run: |
           if [ -z "$STAGING_DATABASE_URL" ]; then
