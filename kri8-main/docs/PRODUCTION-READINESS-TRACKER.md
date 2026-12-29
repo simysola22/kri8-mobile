@@ -148,3 +148,15 @@ Kri8 is not release-ready until all P0 items and P1 items have evidence recorded
 - 2026-12-28: Migration rehearsal now uses synthetic baseline rows (two users, three ideas including a parent/child branch, one accepted friendship and one message). The workflow verifies those rows and the new profile-visibility default survive migration, then separately verifies rollback for four unsafe data cases: case-insensitive duplicate usernames, self-friendships, unsupported statuses and duplicate unordered friendship pairs. The k6 read-only staging load harness and runbook were added; CI syntax-checks the script but no load test has been run. Exact branch head `4e2e732ec88244f2d6c52f412be57924a22f2fd3` passed all four reliability jobs in [run 52343947793](https://github.com/simysola22/kri8-mobile/actions/runs/52343947793). No Neon or production DDL was executed.
 
 - 2026-12-28: Final load-harness verification: the k6 script now rejects repeated session tokens across VUs so per-account rate limiting is not accidentally mistaken for multi-user capacity. CI syntax check passed, and the complete reliability workflow passed on exact branch head `7e147e34ff747551a5e00ce8a0199f938cbb7726` in [run 52344698745](https://github.com/simysola22/kri8-mobile/actions/runs/52344698745). The load test itself remains unexecuted pending synthetic staging accounts and an approved staging load window.
+
+## Verification update — 2026-12-29
+
+- [x] Strict frozen-lockfile CI passed on commit `40c8b6f25a4da8526d216f20ad9bf1ec4080e5ec` (workflow run [52502950121](https://github.com/simysola22/kri8-mobile/actions/runs/52502950121)).
+- [x] Disposable PostgreSQL migration rehearsal passed, including synthetic preservation and negative rollback cases.
+- [x] Read-only Neon staging connectivity and baseline schema verification passed. This job did not apply DDL or mutate application rows.
+- [x] Workspace, API and mobile typechecks; API regression tests; API and web production builds; Android, iOS and mobile-web exports passed.
+- [x] Secret scanning and both high-severity dependency audit gates passed with frozen dependency installation. The audit reports lower-severity advisories separately; review them before release rather than treating the high-severity gate as a complete absence of advisories.
+- [ ] Neon restore point, staging migration, post-migration schema/data verification, and staging application smoke tests remain outstanding. No Neon DDL was run by this workflow.
+- [ ] Physical-device tests, load tests, production environment verification, backup restore rehearsal, branch protection and single-instance/shared-state deployment constraints remain open.
+
+The successful CI run is evidence for the exact working-branch commit above only. It does not authorize a production merge, deployment, or database migration.
