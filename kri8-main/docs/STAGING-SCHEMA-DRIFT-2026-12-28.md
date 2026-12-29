@@ -8,7 +8,7 @@ The inventory contains four application tables: `users`, `ideas`, `friendships`,
 
 The current Drizzle schema entry point exports eight modules: users, ideas, friendships, messages, push tokens, push receipts, blocks, and idempotency keys.
 
-The owner confirmed the Neon staging branch was created as a child of the production branch using the schema-only option. It is intended to represent the production schema at branch creation time without copying production records. Treat it as a structural baseline, not a production-data rehearsal.
+The Neon staging target is a dedicated child branch of production. It was initially created as a schema-only branch, then a separate data-backed child branch was created for controlled staging verification. The active `STAGING_DATABASE_URL` was updated to the data-backed child, and its application rows were anonymized in place under explicit owner approval. The latest read-only preflight confirms 10 users, 4 ideas, 0 friendships and 0 messages, with all nine migration/data-integrity guards clear. This is a sanitized staging snapshot, not live production data. The latest schema inventory was captured by [reliability run 52365062244](https://github.com/simysola22/kri8-mobile/actions/runs/52365062244); the expanded read-only data preflight passed in [run 52365062232](https://github.com/simysola22/kri8-mobile/actions/runs/52365062232).
 
 ## Confirmed drift against current Drizzle declarations
 
@@ -91,7 +91,7 @@ The read-only Neon staging connectivity and schema-inventory job passed in [work
 
 Exact tested branch head: `48d7f7c6e76e80c217601f871356c4d6b77d7bef`.
 
-**Scope limitation:** this is a disposable PostgreSQL rehearsal against a schema fixture, not an execution against Neon. The Neon job only reads schema metadata. No DDL has been applied to the Neon staging branch or production. The schema-only staging branch contains no copied production rows, so production data prechecks are still required before any production migration. The migration's transactional index creation can take locks; assess index build strategy and lock budget against real staging/production workload before rollout.
+**Scope limitation:** this is a disposable PostgreSQL rehearsal against a schema fixture, not an execution against Neon. The Neon job reads schema metadata, and the separate read-only preflight checks anonymized staging data without exporting row values. No DDL has been applied to the Neon staging branch or production. Production data prechecks are still required before any production migration. The migration's transactional index creation can take locks; assess index build strategy and lock budget against real staging/production workload before rollout.
 
 
 ## Synthetic migration fixture and integrity rejection coverage (2026-12-28)
