@@ -10,11 +10,6 @@
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck"
   },
   "private": true,
-  "pnpm": {
-    "overrides": {
-      "node-forge": "1.5.0"
-    }
-  },
   "dependencies": {
     "@replit/connectors-sdk": "^0.4.1"
   },
