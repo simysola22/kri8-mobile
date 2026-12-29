@@ -175,6 +175,9 @@ DO $$
 DECLARE
   item record;
   actual_definition text;
+  actual_type text;
+  actual_nullable text;
+  actual_default text;
 BEGIN
   FOR item IN
     SELECT * FROM (VALUES
@@ -194,6 +197,98 @@ BEGIN
         AND column_name = item.column_name
     ) THEN
       RAISE EXCEPTION 'Postflight failed: missing column %.%', item.table_name, item.column_name;
+    END IF;
+  END LOOP;
+
+  -- Verify the actual column contract, not just the existence of names.
+  -- This catches incompatible pre-existing objects hidden by IF NOT EXISTS.
+  FOR item IN
+    SELECT * FROM (VALUES
+      ('ideas', 'is_profile_visible', 'boolean', 'NO', 'false'),
+      ('push_tokens', 'id', 'integer', 'NO', 'serial'),
+      ('push_tokens', 'user_id', 'integer', 'NO', 'none'),
+      ('push_tokens', 'token', 'text', 'NO', 'none'),
+      ('push_tokens', 'platform', 'text', 'NO', 'none'),
+      ('push_tokens', 'created_at', 'timestamp without time zone', 'NO', 'now'),
+      ('push_tokens', 'updated_at', 'timestamp without time zone', 'NO', 'now'),
+      ('push_receipts', 'id', 'integer', 'NO', 'serial'),
+      ('push_receipts', 'user_id', 'integer', 'NO', 'none'),
+      ('push_receipts', 'receipt_id', 'text', 'NO', 'none'),
+      ('push_receipts', 'token', 'text', 'NO', 'none'),
+      ('push_receipts', 'created_at', 'timestamp without time zone', 'NO', 'now'),
+      ('user_blocks', 'id', 'integer', 'NO', 'serial'),
+      ('user_blocks', 'blocker_id', 'integer', 'NO', 'none'),
+      ('user_blocks', 'blocked_id', 'integer', 'NO', 'none'),
+      ('user_blocks', 'created_at', 'timestamp without time zone', 'NO', 'now'),
+      ('idempotency_keys', 'id', 'integer', 'NO', 'serial'),
+      ('idempotency_keys', 'user_id', 'integer', 'NO', 'none'),
+      ('idempotency_keys', 'scope', 'text', 'NO', 'none'),
+      ('idempotency_keys', 'key', 'text', 'NO', 'none'),
+      ('idempotency_keys', 'request_hash', 'text', 'NO', 'none'),
+      ('idempotency_keys', 'status_code', 'integer', 'NO', 'none'),
+      ('idempotency_keys', 'response', 'jsonb', 'NO', 'none'),
+      ('idempotency_keys', 'created_at', 'timestamp without time zone', 'NO', 'now')
+    ) AS required(table_name, column_name, expected_type, expected_nullable, expected_default)
+  LOOP
+    SELECT data_type, is_nullable, column_default
+      INTO actual_type, actual_nullable, actual_default
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = item.table_name
+      AND column_name = item.column_name;
+
+    IF actual_type IS DISTINCT FROM item.expected_type
+       OR actual_nullable IS DISTINCT FROM item.expected_nullable THEN
+      RAISE EXCEPTION 'Postflight failed: column %.% has type/nullability %/%; expected %/%',
+        item.table_name, item.column_name, actual_type, actual_nullable,
+        item.expected_type, item.expected_nullable;
+    END IF;
+
+    IF (item.expected_default = 'serial' AND
+        (actual_default IS NULL OR actual_default NOT LIKE 'nextval(%'))
+       OR (item.expected_default = 'now' AND lower(coalesce(actual_default, '')) <> 'now()')
+       OR (item.expected_default = 'false' AND lower(coalesce(actual_default, '')) NOT IN ('false', 'false::boolean'))
+       OR (item.expected_default = 'none' AND actual_default IS NOT NULL) THEN
+      RAISE EXCEPTION 'Postflight failed: column %.% has unexpected default %',
+        item.table_name, item.column_name, actual_default;
+    END IF;
+  END LOOP;
+
+  -- Every new table must retain its expected primary key and owner foreign keys.
+  FOR item IN
+    SELECT unnest(ARRAY['push_tokens', 'push_receipts', 'user_blocks', 'idempotency_keys']) AS table_name
+  LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conrelid = to_regclass('public.' || item.table_name)
+        AND contype = 'p'
+        AND pg_get_constraintdef(oid) = 'PRIMARY KEY (id)'
+    ) THEN
+      RAISE EXCEPTION 'Postflight failed: primary key on %.id is missing or incorrect', item.table_name;
+    END IF;
+  END LOOP;
+
+  FOR item IN
+    SELECT * FROM (VALUES
+      ('push_tokens', 'user_id'),
+      ('push_receipts', 'user_id'),
+      ('user_blocks', 'blocker_id'),
+      ('user_blocks', 'blocked_id'),
+      ('idempotency_keys', 'user_id')
+    ) AS required(table_name, column_name)
+  LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conrelid = to_regclass('public.' || item.table_name)
+        AND contype = 'f'
+        AND convalidated
+        AND position(
+          lower(format('FOREIGN KEY (%s) REFERENCES users(id) ON DELETE CASCADE', item.column_name))
+          IN lower(pg_get_constraintdef(oid))
+        ) > 0
+    ) THEN
+      RAISE EXCEPTION 'Postflight failed: cascading users(id) foreign key on %.% is missing or incorrect',
+        item.table_name, item.column_name;
     END IF;
   END LOOP;
 
