@@ -3,7 +3,7 @@
 Status: **prepared, not authorized or executed**  
 Migration: `lib/db/migrations/0001_reconcile_current_schema_staging.sql`  
 Target: the dedicated Neon **staging child branch only**  
-Evidence baseline: `docs/STAGING-SCHEMA-DRIFT-2026-12-28.md`
+Evidence baseline: `docs/STAGING-SCHEMA-DRIFT-2026-12-28.md`; latest read-only evidence: [preflight run 52365062232](https://github.com/simysola22/kri8-mobile/actions/runs/52365062232) and [reliability/inventory run 52365062244](https://github.com/simysola22/kri8-mobile/actions/runs/52365062244)
 
 This runbook is an execution checklist, not permission to run the migration. Do not run it against production. Do not paste database URLs, credentials, query results containing personal data, or secret values into GitHub issues, logs, or chat.
 
@@ -23,6 +23,9 @@ Before execution, the owner/operator must explicitly approve a staging migration
 The CI workflow's `STAGING_DATABASE_URL` check is read-only. It does not apply this migration.
 
 ## 2. Read-only preflight against the live staging branch
+
+Latest automated result (2026-12-28 UTC): PASS. The staging target was `neondb.public`, with PostgreSQL read-only mode confirmed. Counts were users=10, ideas=4, friendships=0, messages=0. All nine checks returned zero: case-insensitive username duplicates, self-friendships, unsupported friendship statuses, duplicate unordered friendship pairs, unsanitized users, unsanitized ideas, orphan parent references, cross-owner parent references and idea-parent cycles. The job did not select or export application row values. See [run 52365062232](https://github.com/simysola22/kri8-mobile/actions/runs/52365062232). This is read-only preflight evidence only, not migration execution or backup verification.
+
 
 Use a trusted operator workstation or protected CI environment. Load the connection string from a secret manager/environment variable; never echo it. Run the following checks before applying DDL:
 
