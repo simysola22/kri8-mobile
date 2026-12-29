@@ -5578,6 +5578,10 @@ packages:
       encoding:
         optional: true
 
+  node-forge@1.5.0:
+    resolution: {integrity: sha512-tgu4P1sZf7VLoFb6MYApMTG1R2wEItBN7GFtY180fgwO7ePGH7yIzRK97YsRiRJJZZTwEFOHnz+naCvz8DJgMQ==}
+    engines: {node: '>= 6.13.0'}
+
   node-int64@0.4.0:
     resolution: {integrity: sha512-O5lz91xSOeoXP6DulyHfllpq+Eg00MWitZIbtPfoSEvqIHdl5gfcY6hYzDWnj0qD5tz52PI08u9qUvSVeUBeHw==}
 
@@ -12585,6 +12589,8 @@ snapshots:
     dependencies:
       whatwg-url: 5.0.0
 
+
+  node-forge@1.5.0: {}
 
   node-int64@0.4.0: {}
 
