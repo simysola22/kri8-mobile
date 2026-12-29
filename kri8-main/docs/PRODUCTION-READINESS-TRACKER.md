@@ -28,7 +28,7 @@ Prioritize data safety, authentication, core creator workflows, and recoverabili
 
 ### P0 — Data integrity and safe rollout
 
-- [ ] **Database migration has not been applied or proven on staging.**
+- [ ] **Database migration has not been applied or proven on Neon staging.**
   - Required: provision/identify staging DB; take a restorable backup/snapshot; run the documented duplicate, invalid friendship, username collision, orphan branch, cross-owner parent and cycle checks; resolve findings without silently deleting or renaming user data; apply normal Drizzle migration; run migration verification and app smoke tests.
   - Do not use `push-force`. Do not run this against production without explicit approval and a verified backup/rollback plan.
 - [x] **Recursive idea deletion now has a cycle guard.** The delete CTE tracks visited IDs so a corrupted legacy parent cycle cannot recurse indefinitely. Regression coverage added; the pre-migration cycle audit remains required.
@@ -89,7 +89,7 @@ Prioritize data safety, authentication, core creator workflows, and recoverabili
 
 ## Working sequence
 
-1. Complete the actual-commit CI correction and establish a green run on this branch.
+1. [x] Complete the actual-commit CI correction and establish a green run on this branch (exact head `016e2d3ec29e27055f85cb2015d32f44ef19cd91`; [reliability run 52365062244](https://github.com/simysola22/kri8-mobile/actions/runs/52365062244)).
 2. Finish the route-by-route API audit and close high-risk validation/authorization gaps with tests.
 3. Verify branch/calendar query plans and indexes on staging using representative high-volume data.
 4. Establish a baseline-aware, reviewed staging migration and recovery plan.
@@ -102,6 +102,9 @@ Prioritize data safety, authentication, core creator workflows, and recoverabili
 Kri8 is not release-ready until all P0 items and P1 items have evidence recorded here, the full CI workflow passes on the exact candidate commit, staging migration and recovery are demonstrated, and the core creator workflows pass on supported physical devices. A passing build alone is not sufficient.
 
 ## Change log
+
+- 2026-12-29: Exact branch head `016e2d3ec29e27055f85cb2015d32f44ef19cd91` passed the complete reliability workflow [run 52365062244](https://github.com/simysola22/kri8-mobile/actions/runs/52365062244): workspace/API/mobile typechecks, API regression tests, API/web production builds, Android/iOS/mobile-web exports, secret scanning, dependency audit, disposable PostgreSQL migration rehearsal, and Neon staging schema inventory. The separate expanded read-only staging preflight [run 52365062232](https://github.com/simysola22/kri8-mobile/actions/runs/52365062232) also passed against the anonymized data-backed staging branch: 10 users, 4 ideas, 0 friendships, 0 messages; all nine migration/data-integrity checks returned zero, including orphan/cross-owner/cycle checks. The DB session was forced read-only and no application row values were exported. This completes the branch CI/preflight gates only. No Neon DDL has been applied; snapshot/restore-point verification, explicit staging-migration approval, staging migration execution, post-migration inventory and app smoke tests remain outstanding.
+
 
 - 2026-12-28: Extended the staging read-only preflight to cover the additional runbook data-integrity gates: orphaned idea-parent references, cross-owner parent references and parent cycles. These are separate from the migration's SQL guards and must also be clear before staging DDL. Re-running the expanded preflight against the anonymized staging branch.
 
