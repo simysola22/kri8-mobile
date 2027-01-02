@@ -265,3 +265,52 @@ Do not use `-1` with this file, because it already contains `BEGIN` and `COMMIT`
 2. Confirmation that a restore point exists or will be created immediately before the run, and the maintenance window.
 3. Which commit the production API runs today.
 4. Written approval, in the words of the approval request, once 1 to 3 are provided.
+
+---
+
+## Addendum: Neon branch inspection (owner-reported, 2027-01-02)
+
+The owner inspected the Neon project `KRI8`. It has three branches:
+
+| Branch (as reported) | Owner's description | What the repository says about it |
+| --- | --- | --- |
+| `production` | Default production branch | Production. Not a target of any step in this assessment. |
+| `kri8-production-dat…` (name truncated) | Child of `production`, active compute | Matches the data-backed child branch that the drift assessment says was created for staging verification. Its name contains "production", which is easy to confuse with production. |
+| `stagi…` (name truncated) | Schema-only, idle compute | Matches the original schema-only staging branch. The drift assessment says it was superseded by the data-backed child. |
+
+### What the repository records
+
+1. The staging branch was first created as **schema-only**.
+2. A **data-backed child** was then created for controlled staging verification.
+3. The `STAGING_DATABASE_URL` secret was moved to the data-backed child.
+4. Its rows were anonymised in place under written approval (GitHub run `52363132597`: 10 users and 4 ideas updated, 0 messages).
+
+This means the data-backed child is the documented staging target. The schema-only branch is a superseded copy. The owner's note that it must not be assumed to hold production data is correct: it was never copied from live data.
+
+### Suitability
+
+| Question | Data-backed child (`kri8-production-dat…`) | Schema-only (`stagi…`) |
+| --- | --- | --- |
+| Is it the documented staging target? | Yes | No, superseded |
+| Has the required schema? | Last checked 2026-12-28: missing the four tables, the column and the indexes, as the migration expects | Expected to match the same baseline, but **not checked** |
+| Has data to test against? | Yes: 10 users, 4 ideas, 0 friendships, 0 messages (last checked 2026-12-28) | No rows, so the data preflight passes trivially and proves nothing |
+| Is the data anonymised? | Yes, as of 2026-12-28 | Not applicable |
+| Suitable for the migration rehearsal? | Yes | Useful only for a schema-only dry run |
+
+### Still unverified
+
+- The full names and IDs of the two staging branches. The names above are truncated.
+- Which branch `STAGING_DATABASE_URL` points to today. Only the owner can read the secret's endpoint host.
+- The current schema of the data-backed child, since 2026-12-28.
+- Whether the data-backed child is still anonymised.
+- Whether production's endpoint host is different from the staging child's endpoint host.
+
+### Recommendation
+
+1. Treat the **data-backed child** as the single staging target. Confirm its full name and endpoint ID, and confirm that `STAGING_DATABASE_URL` points to that endpoint and to no other.
+2. Before any run, compare the endpoint host of `STAGING_DATABASE_URL` with the host of `production`. They must differ.
+3. Consider renaming the data-backed child to something that says "staging", such as `staging-data`, so nobody confuses it with production. This is a Neon dashboard change, so the owner makes it.
+4. The schema-only branch can be kept as an optional dry run of the DDL, with no data. It is not the approval target.
+5. Run the read-only inventory on the data-backed child before approval, because the last one is from 2026-12-28.
+
+No migration or database change has been made. This addendum is documentation only.
