@@ -160,3 +160,19 @@ Kri8 is not release-ready until all P0 items and P1 items have evidence recorded
 - [ ] Physical-device tests, load tests, production environment verification, backup restore rehearsal, branch protection and single-instance/shared-state deployment constraints remain open.
 
 The successful CI run is evidence for the exact working-branch commit above only. It does not authorize a production merge, deployment, or database migration.
+
+## Confirmed bug fixes (2027-01-02)
+
+Fixed on the working branch with regression tests. Device behaviour still needs the manual QA checklist.
+
+- [x] Mobile AI suggestions run only when tapped; YouTube keyword searches and the trend dashboard are cached on the API.
+- [x] Notification taps open the right screen, including from a closed or locked app; "Mark Read" and foreground display work.
+- [x] Development and preview builds refuse the production API (`src/config/api.ts`).
+- [x] Web dashboard and exports cover every idea and nested branch; "Load more connections" uses the API origin and token.
+- [x] Offline edits to one idea apply in order; writes made without a session token are queued.
+- [x] Blank user emails are filled in when the session provides one; API errors are always JSON.
+
+Still required from the owner:
+
+- [ ] Provide a staging API and set `EXPO_PUBLIC_API_BASE_URL` in the EAS `development` and `preview` environments. Those builds show a setup screen until then.
+- [ ] Add `email` and `name` to the Clerk session token claims. Without them the API never learns a user's email.

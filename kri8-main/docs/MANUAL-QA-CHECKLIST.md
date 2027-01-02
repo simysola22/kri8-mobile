@@ -60,6 +60,11 @@ Purpose: structured owner-led functional testing before any staging migration or
 - [ ] Test sign-out/account switching and ensure one account's token/state is not reused for another.
 - [ ] Exercise offline mutation retry and verify an idempotent retry does not duplicate an idea or branch.
 - [ ] Verify push delivery and receipt reconciliation only after the staging scheduler and Expo credentials are configured.
+- [ ] Tap a message notification with the app open, in the background, fully closed, and locked by biometrics: each opens that conversation once, and a locked app asks to unlock first.
+- [ ] Use "Mark Read" on a message notification and confirm the unread count clears without opening the app.
+- [ ] Edit an idea offline, reconnect, and immediately edit it again: the second edit must be the one that remains.
+- [ ] Build the development and preview profiles without `EXPO_PUBLIC_API_BASE_URL`, then with the production URL: both must show the setup screen and contact no server.
+- [ ] Type a full idea on the capture screen: no AI request is sent until "Get AI suggestions" is tapped.
 
 ## Record defects
 
