@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@clerk/expo';
 import { useActiveTheme } from '@/stores/theme';
 import { discardQueuedMutation, getPausedQueue, retryQueuedMutation } from '@/stores/offlineQueue';
-import { runSync } from '@/hooks/useOfflineSync';
+import { runSync } from '@/services/syncEngine';
 import { useSyncStatus } from '@/hooks/useSyncStatus';
 
 function getMutationSummary(body: unknown): string | null {

@@ -8,7 +8,7 @@ import { useState, useEffect, useLayoutEffect, useCallback } from 'react';
 import { useAuth } from '@clerk/expo';
 import NetInfo from '@react-native-community/netinfo';
 import { getQueueSize, getPausedQueue } from '@/stores/offlineQueue';
-import { isSyncActive, subscribeSyncState } from './useOfflineSync';
+import { isSyncActive, subscribeSyncState } from '@/services/syncEngine';
 
 export type SyncStatus = 'synced' | 'syncing' | 'pending' | 'offline' | 'attention';
 

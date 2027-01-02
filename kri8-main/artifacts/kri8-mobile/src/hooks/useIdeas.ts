@@ -6,37 +6,22 @@ import {
 } from '@tanstack/react-query';
 import { useAuth } from '@clerk/expo';
 import type { Idea, IdeaDetail, IdeaInput, IdeaUpdate, IdeaStats } from '@/types';
-import { enqueue } from '@/stores/offlineQueue';
+import { enqueue, getQueueOwner, hasPendingMutation } from '@/stores/offlineQueue';
+import { runSync, scheduleSync } from '@/services/syncEngine';
+import { createTokenUnavailableError, shouldQueueError } from '@/lib/offlineMutationPolicy';
 import { API_BASE_URL } from '@/config/api';
 
 function createIdempotencyKey(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 14)}`;
 }
 
-function isNetworkError(error: unknown): boolean {
-  if (error instanceof TypeError) return true;
-  if (!(error instanceof Error)) return false;
-  return /network request failed|failed to fetch|network error|timeout/i.test(error.message);
-}
-
-function shouldQueueError(error: unknown): boolean {
-  if (isNetworkError(error)) return true;
-  if (!(error instanceof Error)) return false;
-  const status = (error as Error & { status?: unknown }).status;
-  return typeof status === 'number' && (status === 408 || status === 425 || status === 429 || status >= 500);
-}
-
 async function apiFetch<T>(
   path: string,
-  getToken: () => Promise<string | null | undefined>,
+  getToken: () => Promise<string | null>,
   options?: RequestInit,
 ): Promise<T> {
-  const token = await getToken();
-  if (!token) {
-    const error = new Error(`Authentication required: ${path}`);
-    Object.assign(error, { status: 401 });
-    throw error;
-  }
+  const token = await getToken().catch(() => null);
+  if (!token) throw createTokenUnavailableError(path);
   const res = await fetch(`${API_BASE_URL}/api${path}`, {
     ...options,
     headers: {
@@ -54,10 +39,48 @@ async function apiFetch<T>(
   return res.json() as Promise<T>;
 }
 
+interface QueuedResult {
+  queuedOffline: true;
+  queueId: string;
+}
+
+/**
+ * Send a write, or save it on the device when it cannot be delivered now.
+ * Validation errors are surfaced immediately instead of replaying forever.
+ */
+async function sendOrQueue<T>(
+  request: { method: 'POST' | 'PATCH' | 'DELETE'; path: string; body?: unknown; idempotencyKey?: string },
+  getToken: () => Promise<string | null>,
+  accountId: string | null | undefined,
+): Promise<T | QueuedResult> {
+  const saveForLater = (ownerId: string): QueuedResult => ({
+    queuedOffline: true,
+    queueId: enqueue(request, ownerId).id,
+  });
+
+  // Sending this directly would let the earlier queued change overwrite it.
+  if (accountId && hasPendingMutation(request.path, accountId)) {
+    const queued = saveForLater(accountId);
+    void runSync(getToken, accountId, getQueueOwner);
+    return queued;
+  }
+  try {
+    return await apiFetch<T>(request.path, getToken, {
+      method: request.method,
+      headers: request.idempotencyKey ? { 'Idempotency-Key': request.idempotencyKey } : undefined,
+      body: request.body === undefined ? undefined : JSON.stringify(request.body),
+    });
+  } catch (error) {
+    if (!accountId || !shouldQueueError(error)) throw error;
+    const queued = saveForLater(accountId);
+    scheduleSync(getToken, accountId, getQueueOwner);
+    return queued;
+  }
+}
 
 async function apiFetchPage<T>(
   path: string,
-  getToken: () => Promise<string | null | undefined>,
+  getToken: () => Promise<string | null>,
 ): Promise<{ items: T[]; nextCursor: number | null }> {
   const token = await getToken();
   if (!token) throw new Error(`Authentication required: ${path}`);
@@ -186,24 +209,12 @@ export function useCreateIdea() {
   const qc = useQueryClient();
 
   return useMutation({
-    mutationFn: async (input: IdeaInput) => {
-      const idempotencyKey = createIdempotencyKey();
-      try {
-        return await apiFetch<Idea>('/ideas', getToken, {
-          method: 'POST',
-          headers: { 'Idempotency-Key': idempotencyKey },
-          body: JSON.stringify(input),
-        });
-      } catch (err) {
-        // Queue transport and transient server failures. Validation and auth
-        // errors are surfaced immediately instead of replaying forever.
-        if (shouldQueueError(err)) {
-          const queued = enqueue({ method: 'POST', path: '/ideas', body: input, idempotencyKey });
-          return { queuedOffline: true as const, queueId: queued.id };
-        }
-        throw err;
-      }
-    },
+    mutationFn: (input: IdeaInput) =>
+      sendOrQueue<Idea>(
+        { method: 'POST', path: '/ideas', body: input, idempotencyKey: createIdempotencyKey() },
+        getToken,
+        accountId,
+      ),
     onSuccess: (result) => {
       if (!('queuedOffline' in result)) {
         void qc.invalidateQueries({ queryKey: ideaKeys.all(accountId) });
@@ -217,20 +228,8 @@ export function useUpdateIdea() {
   const qc = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ id, update }: { id: number; update: IdeaUpdate }) => {
-      try {
-        return await apiFetch<Idea>(`/ideas/${id}`, getToken, {
-          method: 'PATCH',
-          body: JSON.stringify(update),
-        });
-      } catch (err) {
-        if (shouldQueueError(err)) {
-          const queued = enqueue({ method: 'PATCH', path: `/ideas/${id}`, body: update });
-          return { queuedOffline: true as const, queueId: queued.id };
-        }
-        throw err;
-      }
-    },
+    mutationFn: ({ id, update }: { id: number; update: IdeaUpdate }) =>
+      sendOrQueue<Idea>({ method: 'PATCH', path: `/ideas/${id}`, body: update }, getToken, accountId),
     onSuccess: (result, variables) => {
       if ('queuedOffline' in result) {
         qc.setQueryData(ideaKeys.detail(variables.id, accountId), (old: IdeaDetail | undefined) =>
@@ -253,17 +252,8 @@ export function useDeleteIdea() {
   const qc = useQueryClient();
 
   return useMutation({
-    mutationFn: async (id: number) => {
-      try {
-        await apiFetch<void>(`/ideas/${id}`, getToken, { method: 'DELETE' });
-      } catch (err) {
-        if (shouldQueueError(err)) {
-          const queued = enqueue({ method: 'DELETE', path: `/ideas/${id}` });
-          return { queuedOffline: true as const, queueId: queued.id };
-        }
-        throw err;
-      }
-    },
+    mutationFn: (id: number) =>
+      sendOrQueue<undefined>({ method: 'DELETE', path: `/ideas/${id}` }, getToken, accountId),
     onSuccess: (result, id) => {
       qc.removeQueries({ queryKey: ideaKeys.detail(id, accountId) });
       if (result && typeof result === 'object' && 'queuedOffline' in result) {
@@ -281,21 +271,12 @@ export function useMarkIdeaUsed() {
   const qc = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ id, usedDate }: { id: number; usedDate?: string }) => {
-      const body = usedDate ? { usedDate } : {};
-      try {
-        return await apiFetch<Idea>(`/ideas/${id}/mark-used`, getToken, {
-          method: 'POST',
-          body: JSON.stringify(body),
-        });
-      } catch (err) {
-        if (shouldQueueError(err)) {
-          const queued = enqueue({ method: 'POST', path: `/ideas/${id}/mark-used`, body });
-          return { queuedOffline: true as const, queueId: queued.id };
-        }
-        throw err;
-      }
-    },
+    mutationFn: ({ id, usedDate }: { id: number; usedDate?: string }) =>
+      sendOrQueue<Idea>(
+        { method: 'POST', path: `/ideas/${id}/mark-used`, body: usedDate ? { usedDate } : {} },
+        getToken,
+        accountId,
+      ),
     onSuccess: (result, variables) => {
       if ('queuedOffline' in result) {
         const optimistic = { isUsed: true, usedDate: variables.usedDate ?? new Date().toISOString().split('T')[0] };
@@ -319,23 +300,17 @@ export function useCreateBranch() {
   const qc = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ ideaId, title, insight }: { ideaId: number; title: string; insight?: string }) => {
-      const body = { title, insight };
-      const idempotencyKey = createIdempotencyKey();
-      try {
-        return await apiFetch<Idea>(`/ideas/${ideaId}/branches`, getToken, {
+    mutationFn: ({ ideaId, title, insight }: { ideaId: number; title: string; insight?: string }) =>
+      sendOrQueue<Idea>(
+        {
           method: 'POST',
-          headers: { 'Idempotency-Key': idempotencyKey },
-          body: JSON.stringify(body),
-        });
-      } catch (err) {
-        if (shouldQueueError(err)) {
-          const queued = enqueue({ method: 'POST', path: `/ideas/${ideaId}/branches`, body, idempotencyKey });
-          return { queuedOffline: true as const, queueId: queued.id };
-        }
-        throw err;
-      }
-    },
+          path: `/ideas/${ideaId}/branches`,
+          body: { title, insight },
+          idempotencyKey: createIdempotencyKey(),
+        },
+        getToken,
+        accountId,
+      ),
     onSuccess: (result, vars) => {
       if (!('queuedOffline' in result)) {
         void qc.invalidateQueries({ queryKey: ideaKeys.detail(vars.ideaId, accountId) });

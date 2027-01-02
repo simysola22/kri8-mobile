@@ -25,6 +25,19 @@ export function setQueueOwner(userId: string | null): void {
   queueOwner = userId;
 }
 
+export function getQueueOwner(): string | null {
+  return queueOwner;
+}
+
+/** Mutations that address the same idea must be applied in the order made. */
+function resourceOf(path: string): string | null {
+  return /^\/ideas\/\d+(?=\/|$)/.exec(path)?.[0] ?? null;
+}
+
+function isRetryable(mutation: StoredMutation): boolean {
+  return mutation.retryCount < mutation.maxRetries;
+}
+
 function readQueue(ownerId?: string): StoredMutation[] {
   const raw = storage.getString(queueKey(ownerId ?? queueOwner));
   if (!raw) return [];
@@ -44,6 +57,7 @@ function writeQueue(queue: StoredMutation[], ownerId?: string): void {
 /** Add a mutation to the end of the queue. */
 export function enqueue(
   mutation: Omit<QueuedMutation, 'id' | 'timestamp' | 'retryCount' | 'maxRetries'>,
+  ownerId?: string,
 ): QueuedMutation {
   const item: QueuedMutation = {
     ...mutation,
@@ -52,9 +66,9 @@ export function enqueue(
     retryCount: 0,
     maxRetries: 5,
   };
-  const queue = readQueue();
+  const queue = readQueue(ownerId);
   queue.push(item);
-  writeQueue(queue);
+  writeQueue(queue, ownerId);
   return item;
 }
 
@@ -93,12 +107,30 @@ export function pauseMutation(id: string, ownerId?: string, reason?: string): vo
   writeQueue(queue, ownerId);
 }
 
-/** Return retryable mutations in stable FIFO order. Paused work is not
- * automatically replayed after its retry budget is exhausted. */
+/** Return mutations that can be replayed now, in stable FIFO order. Paused work
+ * is not automatically replayed after its retry budget is exhausted. While a
+ * change waits to be retried, later changes to the same idea wait behind it so
+ * an older edit can never overwrite a newer one. */
 export function getQueue(ownerId?: string): QueuedMutation[] {
+  const now = Date.now();
+  const waiting = new Set<string>();
   return readQueue(ownerId)
-    .filter((mutation) => mutation.retryCount < mutation.maxRetries && (mutation.nextRetryAt ?? 0) <= Date.now())
-    .sort((a, b) => a.timestamp - b.timestamp);
+    .filter(isRetryable)
+    .sort((a, b) => a.timestamp - b.timestamp)
+    .filter((mutation) => {
+      const resource = resourceOf(mutation.path);
+      if (resource && waiting.has(resource)) return false;
+      if ((mutation.nextRetryAt ?? 0) <= now) return true;
+      if (resource) waiting.add(resource);
+      return false;
+    });
+}
+
+/** Whether an earlier change to the same idea is still waiting to be sent. */
+export function hasPendingMutation(path: string, ownerId?: string): boolean {
+  const resource = resourceOf(path);
+  return resource !== null
+    && readQueue(ownerId).some((mutation) => isRetryable(mutation) && resourceOf(mutation.path) === resource);
 }
 
 /** Return the next scheduled retry time for this account, if any. */
