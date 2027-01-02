@@ -1,7 +1,7 @@
 import pptxgen from "pptxgenjs";
-import { IdeaDetail } from "@workspace/api-client-react";
+import type { IdeaNode } from "./ideaPages";
 
-export async function exportIdeasToPptx(ideas: IdeaDetail[], themeId: string) {
+export async function exportIdeasToPptx(ideas: IdeaNode[], themeId: string) {
   const pptx = new pptxgen();
   
   // Basic theme mapping
@@ -29,14 +29,14 @@ export async function exportIdeasToPptx(ideas: IdeaDetail[], themeId: string) {
     fontSize: 44, color: colors.text, bold: true, align: "center"
   });
 
-  const addIdeaToSlide = (idea: any, level: number = 0) => {
+  const addIdeaToSlide = (idea: IdeaNode, level: number = 0) => {
     const slide = pptx.addSlide();
     slide.background = { color: colors.bg };
     
     // Title
     slide.addText(`${"  ".repeat(level)}${idea.title}`, {
       x: "5%", y: "5%", w: "90%", h: "10%",
-      fontSize: 28 - (level * 2), color: colors.accent, bold: true
+      fontSize: Math.max(14, 28 - (level * 2)), color: colors.accent, bold: true
     });
 
     let yPos = 15;
@@ -90,9 +90,7 @@ export async function exportIdeasToPptx(ideas: IdeaDetail[], themeId: string) {
     }
 
     // Process branches
-    if (idea.branches && idea.branches.length > 0) {
-      idea.branches.forEach((branch: any) => addIdeaToSlide(branch, level + 1));
-    }
+    idea.branches.forEach((branch) => addIdeaToSlide(branch, level + 1));
   };
 
   ideas.forEach(idea => addIdeaToSlide(idea, 0));

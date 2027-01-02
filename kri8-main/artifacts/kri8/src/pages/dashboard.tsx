@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link, useSearch } from "wouter";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import {
-  useListIdeas,
+  listIdeas,
   useGetIdeaStats,
   useCreateIdea,
   getListIdeasQueryKey,
@@ -9,6 +10,7 @@ import {
 } from "@workspace/api-client-react";
 import { queryClient } from "@/lib/queryClient";
 import { exportIdeasToPptx } from "@/lib/exportPptx";
+import { IDEAS_PAGE_SIZE, countIdeas, fetchIdeaTree, nextIdeaCursor } from "@/lib/ideaPages";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
@@ -31,6 +33,7 @@ export default function Dashboard() {
 
   const [filter, setFilter] = useState<"all" | "used" | "unused">("all");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const { toast } = useToast();
 
   const { data: stats } = useGetIdeaStats({ query: { queryKey: getGetIdeaStatsQueryKey() } });
@@ -41,9 +44,21 @@ export default function Dashboard() {
     is_used: filter === "all" ? undefined : filter === "used" ? true : false,
   };
 
-  const { data: ideas, isLoading } = useListIdeas(listParams, {
-    query: { queryKey: getListIdeasQueryKey(listParams) },
+  const {
+    data: ideaPages,
+    isLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+  } = useInfiniteQuery({
+    queryKey: [...getListIdeasQueryKey(listParams), "pages"],
+    initialPageParam: undefined as number | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      listIdeas({ ...listParams, limit: IDEAS_PAGE_SIZE, cursor: pageParam }, { signal }),
+    getNextPageParam: (lastPage) => nextIdeaCursor(lastPage, IDEAS_PAGE_SIZE),
   });
+  const ideas = ideaPages?.pages.flat();
 
   const createIdea = useCreateIdea();
 
@@ -72,11 +87,15 @@ export default function Dashboard() {
       toast({ title: "No ideas to export", variant: "destructive" });
       return;
     }
+    setIsExporting(true);
     try {
-      await exportIdeasToPptx(ideas as any, "midnight-minimalist");
-      toast({ title: "Export complete", description: "Your presentation has been downloaded." });
+      const tree = await fetchIdeaTree(listIdeas, listParams);
+      await exportIdeasToPptx(tree, "midnight-minimalist");
+      toast({ title: "Export complete", description: `${countIdeas(tree)} ideas exported, including branches.` });
     } catch {
       toast({ title: "Export failed", variant: "destructive" });
+    } finally {
+      setIsExporting(false);
     }
   };
 
@@ -106,10 +125,11 @@ export default function Dashboard() {
               variant="outline"
               size="sm"
               onClick={handleExport}
+              disabled={isExporting}
               className="border-[var(--glass-border)] bg-[var(--glass-bg)] hover:bg-[var(--glass-hover)]"
             >
               <Download className="h-3.5 w-3.5 mr-1.5" />
-              Export
+              {isExporting ? "Exporting…" : "Export"}
             </Button>
             <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
               <DialogTrigger asChild>
@@ -292,6 +312,16 @@ export default function Dashboard() {
                 </Card>
               </Link>
             ))}
+          </div>
+        )}
+        {hasNextPage && (
+          <div className="flex flex-col items-center gap-2">
+            {isFetchNextPageError && (
+              <p className="text-xs text-destructive">Couldn't load more ideas. Please try again.</p>
+            )}
+            <Button variant="outline" size="sm" onClick={() => void fetchNextPage()} disabled={isFetchingNextPage}>
+              {isFetchingNextPage ? "Loading…" : "Load more ideas"}
+            </Button>
           </div>
         )}
       </div>

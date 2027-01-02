@@ -1,7 +1,8 @@
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
-import { useListIdeas, getListIdeasQueryKey } from "@workspace/api-client-react";
+import { listIdeas, useGetIdeaStats, getGetIdeaStatsQueryKey } from "@workspace/api-client-react";
 import { exportIdeasToPptx } from "@/lib/exportPptx";
+import { countIdeas, fetchIdeaTree } from "@/lib/ideaPages";
 import { useToast } from "@/hooks/use-toast";
 import { Download, FileText, Presentation, Loader2 } from "lucide-react";
 import { useState } from "react";
@@ -10,20 +11,18 @@ export default function ExportsPage() {
   const { toast } = useToast();
   const [exporting, setExporting] = useState(false);
 
-  const { data: ideas, isLoading } = useListIdeas(
-    { parent_id: null },
-    { query: { queryKey: getListIdeasQueryKey({ parent_id: null }) } }
-  );
+  const { data: stats, isLoading } = useGetIdeaStats({ query: { queryKey: getGetIdeaStatsQueryKey() } });
 
   const handlePptxExport = async () => {
-    if (!ideas?.length) {
-      toast({ title: "No ideas to export", description: "Capture some ideas first.", variant: "destructive" });
-      return;
-    }
     setExporting(true);
     try {
-      await exportIdeasToPptx(ideas as any, "midnight-minimalist");
-      toast({ title: "Export complete", description: `${ideas.length} ideas exported to PPTX.` });
+      const tree = await fetchIdeaTree(listIdeas);
+      if (!tree.length) {
+        toast({ title: "No ideas to export", description: "Capture some ideas first.", variant: "destructive" });
+        return;
+      }
+      await exportIdeasToPptx(tree, "midnight-minimalist");
+      toast({ title: "Export complete", description: `${countIdeas(tree)} ideas exported to PPTX, including branches.` });
     } catch {
       toast({ title: "Export failed", description: "Something went wrong.", variant: "destructive" });
     } finally {
@@ -37,7 +36,7 @@ export default function ExportsPage() {
       title: "PowerPoint Presentation",
       description: "Export all your ideas into a polished .pptx deck, ready to present.",
       icon: Presentation,
-      badge: `${ideas?.length ?? 0} ideas`,
+      badge: `${stats?.total ?? 0} ideas`,
       action: handlePptxExport,
       available: true,
     },
