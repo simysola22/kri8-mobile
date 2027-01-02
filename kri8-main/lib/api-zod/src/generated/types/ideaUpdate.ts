@@ -14,7 +14,7 @@ export interface IdeaUpdate {
   notes?: string;
   videoEditingNotes?: string;
   customDate?: string;
-  usedDate?: string;
+  usedDate?: string | null;
   isUsed?: boolean;
   themePreference?: string;
 }

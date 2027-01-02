@@ -267,7 +267,7 @@ export const UpdateIdeaBody = zod.object({
   "notes": zod.string().optional(),
   "videoEditingNotes": zod.string().optional(),
   "customDate": zod.string().optional(),
-  "usedDate": zod.string().optional(),
+  "usedDate": zod.string().nullish(),
   "isUsed": zod.boolean().optional(),
   "themePreference": zod.string().optional()
 })

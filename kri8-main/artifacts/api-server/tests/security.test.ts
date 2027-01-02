@@ -314,6 +314,39 @@ test("invalid idea-list queries do not trigger automatic idea updates", async ()
   }
 });
 
+test("idea updates clear the used date when unmarked and reject timestamps", async () => {
+  const now = new Date("2026-01-01T00:00:00.000Z");
+  const saved: Array<Record<string, unknown>> = [];
+  const database = {
+    select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ id: 7 }] }) }) }),
+    update: () => ({
+      set: (values: Record<string, unknown>) => {
+        saved.push(values);
+        return { where: () => ({ returning: async () => [{ id: 7, createdAt: now, updatedAt: now, ...values }] }) };
+      },
+    }),
+  } as unknown as typeof db;
+  const server = await start(makeApp(createIdeasRouter({ database, authenticate, getUser: getTestUser })));
+  const patch = (body: unknown) => fetch(`${server.url}/7`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  try {
+    const cleared = await patch({ isUsed: false, usedDate: null });
+    assert.equal(cleared.status, 200);
+    assert.equal(saved[0].isUsed, false);
+    assert.equal(saved[0].usedDate, null);
+
+    assert.equal((await patch({ isUsed: true, usedDate: "2026-01-02" })).status, 200);
+    assert.equal((await patch({ isUsed: true, usedDate: "2026-01-02T10:00:00.000Z" })).status, 422);
+    assert.equal(saved.length, 2);
+  } finally {
+    await server.close();
+  }
+});
+
 test("idea search treats SQL LIKE metacharacters literally", () => {
   assert.equal(ideaSearchPattern("50%_done"), "%50\\%\\_done%");
 });

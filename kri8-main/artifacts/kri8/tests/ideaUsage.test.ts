@@ -12,6 +12,6 @@ test("the default date matches the format the API accepts", () => {
   assert.match(toggleUsedUpdate(false).usedDate ?? "", /^\d{4}-\d{2}-\d{2}$/);
 });
 
-test("marking an idea unused does not send a date", () => {
-  assert.deepEqual(toggleUsedUpdate(true), { isUsed: false });
+test("marking an idea unused clears the saved date", () => {
+  assert.deepEqual(toggleUsedUpdate(true), { isUsed: false, usedDate: null });
 });

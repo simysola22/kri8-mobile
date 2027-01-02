@@ -994,7 +994,7 @@ components:
         customDate:
           type: string
         usedDate:
-          type: string
+          type: ["string", "null"]
         isUsed:
           type: boolean
         isProfileVisible:
