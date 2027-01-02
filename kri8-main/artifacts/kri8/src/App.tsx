@@ -5,7 +5,6 @@ import {
   useLocation,
   Router as WouterRouter,
   Redirect,
-  Link,
 } from "wouter";
 import {
   ClerkProvider,
@@ -279,12 +278,7 @@ function ClerkRoutes() {
                 Create Account
               </a>
             </div>
-            <Link
-              href="/terms"
-              className="inline-block pt-6 text-sm text-slate-500 underline-offset-4 transition-colors hover:text-slate-300 hover:underline"
-            >
-              Terms of Use
-            </Link>
+            {/* Terms link hidden until the Terms are approved (see docs/TERMS-PREPARATION.md). The /terms route stays. */}
           </div>
         </div>
       </Show>
