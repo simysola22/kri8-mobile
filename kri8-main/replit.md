@@ -53,7 +53,7 @@ A creator-focused platform for capturing, organizing, and executing ideas — wi
 - Themes: 8 glassmorphism themes (Midnight · Ocean Deep · Monochrome · Cyber · Aurora · Nature · Sky · Crimson)
 - Animation: `react-native-reanimated` + `react-native-gesture-handler`
 - Haptics: `expo-haptics`
-- Media (Phase 3): `expo-camera`, `expo-av`, `expo-image-picker`
+- Media (Phase 3): not installed; add the library and its permission when the feature is built
 - Push (Phase 3): `expo-notifications`
 - Storage abstraction (Phase 3): `StorageService` → Cloudflare R2
 

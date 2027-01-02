@@ -97,7 +97,7 @@ These come from the code. Do not log them again as new bugs. Do report any behav
 | G7 | Only new messages send push notifications. Friend requests, trends and reminders do not. | There is no test for those notification types. |
 | G8 | Notification **Reply** opens the conversation. It does not let you type inside the notification. | TAP-05 tests this behavior. |
 | G9 | The phone app checks for messages every 15 seconds in an open chat and every 30 seconds in Community. It has no instant connection. | Do not expect instant delivery on the phone. The web app does update live. |
-| G10 | Camera and Voice are placeholders that say "coming in Phase 3", but their permissions are declared. | See section 13. Unused permissions may cause app store questions. |
+| G10 | Camera and Voice are placeholders that say "coming in Phase 3". Their permissions were removed after `30b6376`. | See PERM-02 and PERM-05. |
 | G11 | An idea created offline does not appear in Ideas until it syncs, so it cannot be changed before then. | See OFF-02. |
 | G12 | The idea list is kept in memory only. | After a restart without internet, earlier ideas are not available. |
 | G13 | There is no account deletion, and CSV export is marked "Soon". | Not testable. |
@@ -850,9 +850,9 @@ AI calls cost money. Set a provider spending limit first. Suggestions, Inspire M
 - [ ] **PERM-05 · Declared permissions** (Android and iPhone · needs Build)
   - **Before:** The app is installed.
   - **Do:** List Kri8's permissions in phone settings. On Android, also check the permission list shown in the EAS build or Play Console.
-  - **Expect:** Camera, microphone and storage are declared but never granted or used.
-  - **Fail if:** Any is granted without asking, or a permission not listed in `app.json` appears without a known library reason.
-  - **Record:** Screenshot, and a note for the owner to remove unused permissions before store release.
+  - **Expect:** Camera, microphone, photos and storage are not listed.
+  - **Fail if:** Any of them appears, or another permission appears without a known library reason.
+  - **Record:** Screenshot and the full Android permission list.
 
 ---
 

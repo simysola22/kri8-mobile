@@ -117,9 +117,9 @@ EXPO_PUBLIC_API_BASE_URL=https://<api-url>   # production URL only with EXPO_PUB
 | API client | Auto-generated from `lib/api-spec/openapi.yaml` via `openapi-fetch` | Typed, stays in sync with backend contract |
 | Styling | `react-native-reanimated` + `react-native-gesture-handler` | 60 FPS animations; spec requirement |
 | Haptics | `expo-haptics` | Native haptic feedback |
-| Camera | `expo-camera` + `expo-image-picker` | Camera-first creation |
+| Camera | `expo-camera` + `expo-image-picker` (not installed until built) | Phase 3 |
 | OCR | `@react-native-ml-kit/text-recognition` (device-side) or cloud via new endpoint | Phase 4 |
-| Voice | `expo-av` (recording) → POST to `/capture/voice` | Phase 3 |
+| Voice | `expo-av` (recording, not installed until built) → POST to `/capture/voice` | Phase 3 |
 | Push | `expo-notifications` → register token via new `/notifications/register` | Phase 2 |
 | Widgets | `expo-widgets` (iOS) + Android App Widgets via Expo config plugin | Phase 4 |
 | Share Sheet | Expo Share Extension config plugin | Phase 4 |
