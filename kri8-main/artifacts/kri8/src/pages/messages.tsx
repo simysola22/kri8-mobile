@@ -8,7 +8,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
-import { useGetMe, useListConversations, useGetMessages, useSendMessage, getGetMessagesQueryKey, getListConversationsQueryKey } from "@workspace/api-client-react";
+import { useGetMe, getGetMeQueryKey, useListConversations, useGetMessages, useSendMessage, getGetMessagesQueryKey, getListConversationsQueryKey } from "@workspace/api-client-react";
 import { MessageSquare, Send, ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -115,7 +115,7 @@ export default function MessagesPage() {
   const canLoadMoreConversations = localDataAccountId === accountKey && hasMoreConversations;
   const canLoadOlderMessages = localDataAccountId === accountKey && olderMessagesKey === activeOlderMessagesKey && hasOlderMessages;
 
-  const { data: me } = useGetMe({ query: { queryKey: [] } });
+  const { data: me } = useGetMe({ query: { queryKey: getGetMeQueryKey() } });
   const myId = (me as any)?.id as number | undefined;
 
   const { data: conversations = [], isLoading: convsLoading } = useListConversations({

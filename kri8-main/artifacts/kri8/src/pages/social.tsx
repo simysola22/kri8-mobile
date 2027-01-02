@@ -8,6 +8,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
+import { fetchFriendsPage } from "@/lib/friendsPage";
 import {
   useListFriends,
   useSearchUsers,
@@ -73,17 +74,7 @@ export default function SocialPage() {
     if (nextCursor === null || loadingMore) return;
     setLoadingMore(true);
     try {
-      const response = await fetch(`/api/social/friends?limit=50&cursor=${nextCursor}`, {
-        credentials: "same-origin",
-        headers: { Accept: "application/json" },
-      });
-      if (!response.ok) throw new Error(`Request failed (${response.status})`);
-      const page = await response.json() as {
-        friends: UserPublic[];
-        pendingReceived: FriendRequest[];
-        pendingSent: FriendRequest[];
-        nextCursor: number | null;
-      };
+      const page = await fetchFriendsPage(nextCursor);
       queryClient.setQueryData(getListFriendsQueryKey(), (current: any) => ({
         friends: [...(current?.friends ?? []), ...page.friends],
         pendingReceived: [...(current?.pendingReceived ?? []), ...page.pendingReceived],

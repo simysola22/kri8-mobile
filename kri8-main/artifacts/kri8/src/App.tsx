@@ -19,7 +19,7 @@ import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { queryClient } from "./lib/queryClient";
 import { Toaster } from "@/components/ui/toaster";
 import { applyTheme } from "./lib/themes";
-import { useGetMe } from "@workspace/api-client-react";
+import { useGetMe, getGetMeQueryKey } from "@workspace/api-client-react";
 import { DevAuthProvider, DevSignInPage } from "./lib/devAuth";
 import { AppUserProvider, type AppUserCtx } from "./lib/AppUserContext";
 
@@ -90,7 +90,7 @@ function LoadingScreen() {
 // Gate: fetches current user from DB, applies theme, then dismisses splash
 function AppGate({ children }: { children: ReactNode }) {
   const { data: userProfile, isLoading } = useGetMe({
-    query: { enabled: true, retry: false, queryKey: [] },
+    query: { enabled: true, retry: false, queryKey: getGetMeQueryKey() },
   });
 
   useEffect(() => {
