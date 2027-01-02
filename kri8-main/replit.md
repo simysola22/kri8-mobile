@@ -19,7 +19,8 @@ A creator-focused platform for capturing, organizing, and executing ideas — wi
 - `pnpm --filter @workspace/kri8-mobile run prebuild` — regenerate native projects before an EAS development build
 - Requires `.env.local` in `artifacts/kri8-mobile/` (copy from `.env.example`)
 - Required env: `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` (same key as web app)
-- Required env: `EXPO_PUBLIC_API_BASE_URL=https://kri8-obvh.onrender.com`
+- Required env: `EXPO_PUBLIC_API_BASE_URL` — a local or staging API. Development and preview builds refuse the production API and show a setup screen; only the `production` EAS profile may use it
+- For EAS development/preview builds, set `EXPO_PUBLIC_API_BASE_URL` in the matching EAS environment
 - Production target is iOS/Android; web support is retained only for Replit/Metro preview compatibility
 - EAS build: `npx eas build --profile development` — build dev client for iOS/Android
 - Replit workflow: `Kri8 Mobile Metro` — starts the Expo Go bundle on port 8082 so it does not conflict with the mockup preview server on port 8081

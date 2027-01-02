@@ -16,8 +16,7 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { analytics } from './analytics/AnalyticsService';
 import { createResponseDeduplicator, type NotificationData } from '@/lib/notificationRouting';
-
-const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
+import { API_BASE_URL } from '@/config/api';
 
 // Without a handler, the OS silently drops notifications that arrive while the
 // app is open. Notification presentation is not supported on web.
@@ -136,7 +135,7 @@ export async function setupNotifications(token: string): Promise<void> {
   // Register push token with the backend
   try {
     const tokenData = await Notifications.getExpoPushTokenAsync();
-    await fetchWithTimeout(`${API_BASE}/api/users/me/push-token`, {
+    await fetchWithTimeout(`${API_BASE_URL}/api/users/me/push-token`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -152,7 +151,7 @@ export async function setupNotifications(token: string): Promise<void> {
 /** Mark a conversation as read from the "Mark Read" notification button. */
 export async function markConversationRead(authToken: string, senderId: number): Promise<void> {
   // Fetching a conversation marks the partner's messages as read on the server.
-  const response = await fetchWithTimeout(`${API_BASE}/api/social/messages/${senderId}?limit=1`, {
+  const response = await fetchWithTimeout(`${API_BASE_URL}/api/social/messages/${senderId}?limit=1`, {
     headers: { Authorization: `Bearer ${authToken}` },
   }, 8_000);
   if (!response.ok) throw new Error(`Could not mark conversation as read (${response.status})`);
@@ -162,7 +161,7 @@ export async function markConversationRead(authToken: string, senderId: number):
 export async function unregisterNotifications(authToken: string): Promise<void> {
   try {
     const tokenData = await Notifications.getExpoPushTokenAsync();
-    await fetchWithTimeout(`${API_BASE}/api/users/me/push-token`, {
+    await fetchWithTimeout(`${API_BASE_URL}/api/users/me/push-token`, {
       method: 'DELETE',
       headers: {
         Authorization: `Bearer ${authToken}`,

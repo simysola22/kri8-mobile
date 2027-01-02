@@ -7,8 +7,7 @@
  * Suggests titles and hooks using the existing inspiration API contract.
  */
 import type { TrendAnalysis as ApiTrendAnalysis } from '@/types';
-
-const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
+import { API_BASE_URL } from '@/config/api';
 
 async function getApiError(res: Response, fallback: string): Promise<Error> {
   try {
@@ -60,7 +59,7 @@ export async function getAISuggestions(
   const timeout = setTimeout(() => controller.abort(), 25_000);
   try {
     const canonicalQuery = context.title?.trim() || context.insight?.trim() || '';
-    const res = await fetch(`${API_BASE}/api/trends/inspire`, {
+    const res = await fetch(`${API_BASE_URL}/api/trends/inspire`, {
       method: 'POST',
       signal: controller.signal,
       headers: {
@@ -105,7 +104,7 @@ export async function analyzeIdeaAgainstTrends(
   ideaTitle: string,
   ideaInsight: string,
 ): Promise<TrendAnalysis> {
-  const res = await fetch(`${API_BASE}/api/trends/analyze`, {
+  const res = await fetch(`${API_BASE_URL}/api/trends/analyze`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,

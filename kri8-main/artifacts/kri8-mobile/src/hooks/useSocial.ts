@@ -2,8 +2,7 @@ import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tansta
 import { useAuth } from '@clerk/expo';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Conversation, FriendsList, FriendRequest, Message, UserPublic } from '@/types';
-
-const BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
+import { API_BASE_URL } from '@/config/api';
 
 async function apiFetch<T>(
   path: string,
@@ -12,7 +11,7 @@ async function apiFetch<T>(
 ): Promise<T> {
   const token = await getToken();
   if (!token) throw new Error('Authentication required');
-  const res = await fetch(`${BASE}/api${path}`, {
+  const res = await fetch(`${API_BASE_URL}/api${path}`, {
     ...options,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -48,7 +47,7 @@ async function apiFetchPage<T>(
 ): Promise<{ data: T; nextCursor: string | null }> {
   const token = await getToken();
   if (!token) throw new Error('Authentication required');
-  const res = await fetch(`${BASE}/api${path}`, {
+  const res = await fetch(`${API_BASE_URL}/api${path}`, {
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
   });
   const text = await res.text();

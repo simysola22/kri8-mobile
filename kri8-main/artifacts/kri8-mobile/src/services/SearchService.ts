@@ -8,8 +8,8 @@
  * Prepared for server-side search: replace `searchCategory` with an API call.
  */
 import { createStorage } from '@/lib/kv';
+import { API_BASE_URL } from '@/config/api';
 
-const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
 const recentStorage = createStorage('kri8-search');
 const RECENT_SEARCHES_KEY = 'recent_searches';
 const MAX_RECENT_SEARCHES = 8;
@@ -86,7 +86,7 @@ const CATEGORY_LABELS: Record<SearchCategory, string> = {
 
 async function searchIdeas(token: string, query: string, signal?: AbortSignal): Promise<SearchResultItem[]> {
   const params = new URLSearchParams({ search: query, limit: '5' });
-  const res = await fetch(`${API_BASE}/api/ideas?${params}`, {
+  const res = await fetch(`${API_BASE_URL}/api/ideas?${params}`, {
     headers: { Authorization: `Bearer ${token}` },
     signal,
   });
@@ -105,7 +105,7 @@ async function searchIdeas(token: string, query: string, signal?: AbortSignal): 
 
 async function searchCommunity(token: string, query: string, signal?: AbortSignal): Promise<SearchResultItem[]> {
   const params = new URLSearchParams({ q: query });
-  const res = await fetch(`${API_BASE}/api/users/search?${params}`, {
+  const res = await fetch(`${API_BASE_URL}/api/users/search?${params}`, {
     headers: { Authorization: `Bearer ${token}` },
     signal,
   });
@@ -123,7 +123,7 @@ async function searchCommunity(token: string, query: string, signal?: AbortSigna
 }
 
 async function searchTrends(token: string, query: string, signal?: AbortSignal): Promise<SearchResultItem[]> {
-  const res = await fetch(`${API_BASE}/api/trends/dashboard`, {
+  const res = await fetch(`${API_BASE_URL}/api/trends/dashboard`, {
     headers: { Authorization: `Bearer ${token}` },
     signal,
   });

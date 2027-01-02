@@ -16,8 +16,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import type { PublicProfile, UserPublic } from '@/types';
-
-const BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
+import { API_BASE_URL } from '@/config/api';
 
 class ProfileApiError extends Error {
   readonly status: number;
@@ -48,8 +47,8 @@ export default function PublicProfileScreen() {
     queryFn: async ({ pageParam }): Promise<PublicProfilePage> => {
       const handle = encodeURIComponent(normalizedUsername!.trim().toLowerCase());
       const endpoint = pageParam === null
-        ? `${BASE}/api/profile/${handle}?limit=20`
-        : `${BASE}/api/profile/${handle}/ideas?cursor=${pageParam}&limit=20`;
+        ? `${API_BASE_URL}/api/profile/${handle}?limit=20`
+        : `${API_BASE_URL}/api/profile/${handle}/ideas?cursor=${pageParam}&limit=20`;
       const res = await fetch(endpoint);
       if (!res.ok) {
         let body: { error?: unknown; code?: unknown } = {};

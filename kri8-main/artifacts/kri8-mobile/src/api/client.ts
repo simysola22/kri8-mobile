@@ -1,7 +1,5 @@
 import createClient, { type Middleware } from 'openapi-fetch';
-
-const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
+import { API_BASE_URL } from '@/config/api';
 
 // ── Typed path map ─────────────────────────────────────────────
 // We use a minimal hand-crafted paths type here.

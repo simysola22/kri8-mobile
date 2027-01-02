@@ -7,8 +7,7 @@ import {
 import { useAuth } from '@clerk/expo';
 import type { Idea, IdeaDetail, IdeaInput, IdeaUpdate, IdeaStats } from '@/types';
 import { enqueue } from '@/stores/offlineQueue';
-
-const BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
+import { API_BASE_URL } from '@/config/api';
 
 function createIdempotencyKey(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 14)}`;
@@ -38,7 +37,7 @@ async function apiFetch<T>(
     Object.assign(error, { status: 401 });
     throw error;
   }
-  const res = await fetch(`${BASE}/api${path}`, {
+  const res = await fetch(`${API_BASE_URL}/api${path}`, {
     ...options,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -62,7 +61,7 @@ async function apiFetchPage<T>(
 ): Promise<{ items: T[]; nextCursor: number | null }> {
   const token = await getToken();
   if (!token) throw new Error(`Authentication required: ${path}`);
-  const response = await fetch(`${BASE}/api${path}`, {
+  const response = await fetch(`${API_BASE_URL}/api${path}`, {
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
   });
   if (!response.ok) throw new Error(`API error ${response.status}: ${path}`);

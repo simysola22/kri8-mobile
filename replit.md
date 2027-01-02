@@ -41,7 +41,7 @@ Requires `VITE_CLERK_PUBLISHABLE_KEY`.
 ```bash
 cd artifacts/kri8-mobile && pnpm run start:go -- --localhost --port 8082
 ```
-Requires `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` and `EXPO_PUBLIC_API_URL`.
+Requires `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` and `EXPO_PUBLIC_API_BASE_URL` (a local or staging API, never production).
 
 ## User preferences
 

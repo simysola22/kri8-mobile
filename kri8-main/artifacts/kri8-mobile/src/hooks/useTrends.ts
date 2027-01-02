@@ -1,8 +1,7 @@
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useAuth } from '@clerk/expo';
 import type { TrendDashboard, TrendAnalysis, TrendInspiration, TrendCreatorBreakdown, TrendTopic } from '@/types';
-
-const BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
+import { API_BASE_URL } from '@/config/api';
 
 export class ApiRequestError extends Error {
   readonly status: number;
@@ -23,7 +22,7 @@ async function apiFetch<T>(
   const timeout = setTimeout(() => controller.abort(), 25_000);
   try {
     const token = await getToken();
-    const res = await fetch(`${BASE}/api${path}`, {
+    const res = await fetch(`${API_BASE_URL}/api${path}`, {
       ...options,
       signal: controller.signal,
       headers: {

@@ -8,7 +8,6 @@
       "distribution": "internal",
       "environment": "development",
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://kri8-obvh.onrender.com",
         "EXPO_PUBLIC_APP_ENV": "development"
       }
     },
@@ -19,7 +18,6 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://kri8-obvh.onrender.com",
         "EXPO_PUBLIC_APP_ENV": "preview"
       }
     },

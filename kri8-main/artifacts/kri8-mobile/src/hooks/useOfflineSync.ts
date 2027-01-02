@@ -25,8 +25,7 @@ import {
 import { analytics } from '@/services/analytics/AnalyticsService';
 import { queryClient } from '@/api/queryClient';
 import type { QueuedMutation } from '@/types';
-
-const BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
+import { API_BASE_URL } from '@/config/api';
 
 type SyncStateListener = (ownerId: string, isSyncing: boolean) => void;
 const syncStateListeners = new Set<SyncStateListener>();
@@ -171,7 +170,7 @@ async function replayMutation(
   const timeout = setTimeout(() => controller.abort(), 15_000);
   let res: Response;
   try {
-    res = await fetch(`${BASE}/api${mutation.path}`, {
+    res = await fetch(`${API_BASE_URL}/api${mutation.path}`, {
       method: mutation.method,
       headers: {
         Authorization: `Bearer ${token}`,

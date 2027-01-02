@@ -21,8 +21,7 @@
  *  - OCR images
  *  - Future video uploads
  */
-
-const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
+import { API_BASE_URL } from '@/config/api';
 
 // ── Types ─────────────────────────────────────────────────────
 
@@ -75,7 +74,7 @@ export async function requestUploadUrl(
   objectKey: string,
   contentType: string,
 ): Promise<UploadIntent> {
-  const res = await fetch(`${API_BASE}/api/storage/upload-url`, {
+  const res = await fetch(`${API_BASE_URL}/api/storage/upload-url`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -124,7 +123,7 @@ export async function requestDownloadUrl(
   objectKey: string,
 ): Promise<DownloadIntent> {
   const params = new URLSearchParams({ objectKey });
-  const res = await fetch(`${API_BASE}/api/storage/download-url?${params}`, {
+  const res = await fetch(`${API_BASE_URL}/api/storage/download-url?${params}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
 

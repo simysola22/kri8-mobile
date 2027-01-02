@@ -2,8 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@clerk/expo';
 import { useEffect, useState } from 'react';
 import type { User, UserUpdate } from '@/types';
-
-const BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
+import { API_BASE_URL } from '@/config/api';
 
 export class UserApiError extends Error {
   readonly status: number;
@@ -17,7 +16,7 @@ export class UserApiError extends Error {
 
 async function fetchMe(getToken: () => Promise<string | null>): Promise<User> {
   const res = await fetch(
-      `${BASE}/api/users/me`,
+      `${API_BASE_URL}/api/users/me`,
     {
       headers: {
         Authorization: `Bearer ${await getToken()}`,
@@ -49,7 +48,7 @@ export function useUpdateUser() {
     mutationFn: async (update: UserUpdate) => {
       const token = await getToken();
       const res = await fetch(
-        `${BASE}/api/users/me`,
+        `${API_BASE_URL}/api/users/me`,
         {
           method: 'PATCH',
           headers: {
@@ -101,7 +100,7 @@ export function useUsernameAvailability(username: string) {
     queryFn: async () => {
       const token = await getToken();
       const response = await fetch(
-        `${BASE}/api/users/username-availability?username=${encodeURIComponent(debouncedUsername)}`,
+        `${API_BASE_URL}/api/users/username-availability?username=${encodeURIComponent(debouncedUsername)}`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
        const body = await response.json() as unknown;
@@ -133,7 +132,7 @@ export function useUserSearch(q: string) {
     queryFn: async () => {
       const token = await getToken();
       const res = await fetch(
-        `${process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com'}/api/users/search?q=${encodeURIComponent(q)}`,
+        `${API_BASE_URL}/api/users/search?q=${encodeURIComponent(q)}`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
       if (!res.ok) throw new Error('Search failed');

@@ -19,6 +19,7 @@
  * fetchCreatorScore() will 404 until that route is built.
  */
 import { createStorage } from '@/lib/kv';
+import { API_BASE_URL } from '@/config/api';
 
 const storage = createStorage('kri8-creator-score');
 const SCORE_KEY = 'score';
@@ -108,9 +109,8 @@ export async function fetchCreatorScore(
   token: string,
   userId: number,
 ): Promise<CreatorScore | null> {
-  const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
   try {
-    const res = await fetch(`${API_BASE}/api/users/${userId}/creator-score`, {
+    const res = await fetch(`${API_BASE_URL}/api/users/${userId}/creator-score`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) return getCachedScore();

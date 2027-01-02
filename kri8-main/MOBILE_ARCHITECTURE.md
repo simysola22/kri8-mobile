@@ -91,7 +91,7 @@ The backend is otherwise **comprehensive** for a V1 mobile app. The four missing
 
 ```
 EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_...
-EXPO_PUBLIC_API_BASE_URL=https://<production-api-url>
+EXPO_PUBLIC_API_BASE_URL=https://<api-url>   # production URL only with EXPO_PUBLIC_APP_ENV=production
 ```
 
 ---
@@ -324,7 +324,7 @@ artifacts/kri8-mobile/
 
 | Item | Value |
 |---|---|
-| API base URL | `https://kri8-obvh.onrender.com` |
+| Production API base URL (production builds only) | `https://kri8-obvh.onrender.com` |
 | Clerk instance | Shared with web app (same publishable key) |
 | Bundle ID (iOS / Android) | `space.kri8.mobile` |
 | Media storage provider | Cloudflare R2 (S3-compatible), behind `StorageService` abstraction |

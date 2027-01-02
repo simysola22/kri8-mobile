@@ -7,6 +7,7 @@ import { ClerkProvider, ClerkLoaded, ClerkLoading, useAuth, useUser } from '@cle
 import { QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { API_CONFIG_ERROR } from '@/config/api';
 import { tokenCache } from '@/lib/tokenCache';
 import { queryClient } from '@/api/queryClient';
 import { ThemeProvider, useActiveTheme } from '@/stores/theme';
@@ -29,8 +30,8 @@ const PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? '';
 // Keep the native splash visible until Clerk has loaded and the app tree is ready.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
-// ── Setup screen (shown when Clerk is not configured) ─────────
-function SetupScreen() {
+// ── Setup screen (shown when Clerk or the API is not configured) ──
+function SetupScreen({ variable, hint }: { variable: string; hint: string }) {
   useEffect(() => {
     void SplashScreen.hideAsync();
   }, []);
@@ -41,12 +42,8 @@ function SetupScreen() {
       <Text style={styles.setupTitle}>Kri8 Mobile</Text>
       <Text style={styles.setupSubtitle}>Finish connecting your workspace</Text>
       <View style={styles.setupCard}>
-        <Text style={styles.setupCode}>EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY</Text>
-        <Text style={styles.setupHint}>
-          Add your Clerk publishable key (pk_test_…) to the mobile app
-          environment, then restart Metro. The app can still open safely while
-          this setup is incomplete.
-        </Text>
+        <Text style={styles.setupCode}>{variable}</Text>
+        <Text style={styles.setupHint}>{hint}</Text>
       </View>
     </View>
   );
@@ -399,7 +396,15 @@ function ReadyApp() {
 // ── Root layout ───────────────────────────────────────────────
 export default function RootLayout() {
   if (!PUBLISHABLE_KEY) {
-    return <SetupScreen />;
+    return (
+      <SetupScreen
+        variable="EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY"
+        hint="Add your Clerk publishable key (pk_test_…) to the mobile app environment, then restart Metro. The app can still open safely while this setup is incomplete."
+      />
+    );
+  }
+  if (API_CONFIG_ERROR) {
+    return <SetupScreen variable="EXPO_PUBLIC_API_BASE_URL" hint={API_CONFIG_ERROR} />;
   }
 
   return (
