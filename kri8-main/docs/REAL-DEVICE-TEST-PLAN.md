@@ -750,7 +750,7 @@ Use a real phone, not a simulator. B sends messages from another device. Android
 
 ## 13. AI suggestions (AI)
 
-AI calls cost money. Set a provider spending limit first. Suggestions, Inspire Me, Analyze and trend details share a limit of five requests per minute for each account.
+AI calls cost money. Set a provider spending limit first. Suggestions, Inspire Me, Analyze and trend details share a limit of five requests per minute and 30 every 24 hours for each account. The owner can change the daily number with `AI_DAILY_LIMIT`.
 
 - [ ] **AI-01 · Typing never calls AI** (Android and iPhone · needs Backend, Server access)
   - **Before:** Someone is watching the test API log for `/api/trends/inspire`.

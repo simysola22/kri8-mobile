@@ -8,7 +8,7 @@ import {
   parseAIResponse,
   type TrendProvider,
 } from "@workspace/trend-engine";
-import { aiLimiter } from "../src/middlewares/rateLimit.js";
+import { aiLimiter, aiLimiters, createAiDailyLimiter, parseAiDailyLimit } from "../src/middlewares/rateLimit.js";
 import { createTrendsRouter } from "../src/routes/trends.js";
 import type { TrendDashboard } from "@workspace/trend-engine";
 
@@ -49,6 +49,48 @@ test("AI response parsing rejects malformed payloads and strips unknown fields",
     internalPrompt: "must not escape",
   });
   assert.equal("internalPrompt" in parsed, false);
+});
+
+test("the daily AI cap is per account and stops requests before the provider", async () => {
+  let providerCalls = 0;
+  const authenticateAs: RequestHandler = (req, _res, next) => {
+    Object.assign(req, { __devUserId: req.header("x-test-user") });
+    next();
+  };
+  const server = await start(createTrendsRouter({
+    authenticate: authenticateAs,
+    aiRateLimit: [createAiDailyLimiter(2)],
+    createProvider: () => provider,
+    generateInspiration: async () => {
+      providerCalls += 1;
+      throw new AIProviderError("provider_failure", false);
+    },
+  }));
+  const ask = (user: string) => fetch(`${server.url}/inspire`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-test-user": user },
+    body: JSON.stringify({ title: "An idea" }),
+  });
+  try {
+    assert.equal((await ask("a")).status, 502);
+    assert.equal((await ask("a")).status, 502);
+    const blocked = await ask("a");
+    assert.equal(blocked.status, 429);
+    assert.equal((await blocked.json() as { code: string }).code, "AI_DAILY_LIMIT_REACHED");
+    assert.equal(providerCalls, 2);
+    assert.equal((await ask("b")).status, 502);
+  } finally {
+    await server.close();
+  }
+});
+
+test("AI routes use the per-minute limit, then a daily cap with a safe default", () => {
+  assert.equal(aiLimiters.length, 2);
+  assert.equal(aiLimiters[0], aiLimiter);
+  assert.equal(parseAiDailyLimit("50"), 50);
+  for (const value of [undefined, "", "0", "-1", "abc", "1.5", "1e9"]) {
+    assert.equal(parseAiDailyLimit(value), 30, String(value));
+  }
 });
 
 async function start(router: express.Router) {

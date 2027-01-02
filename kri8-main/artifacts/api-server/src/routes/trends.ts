@@ -12,7 +12,7 @@ import {
   type TrendDashboard,
 } from "@workspace/trend-engine";
 import { requireAuth } from "./users";
-import { aiLimiter, searchLimiter } from "../middlewares/rateLimit";
+import { aiLimiters, searchLimiter } from "../middlewares/rateLimit";
 import { createTtlCache } from "../lib/ttlCache";
 
 const DASHBOARD_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -34,7 +34,7 @@ const trendDetailSchema = z.object({
 
 interface TrendsRouterDependencies {
   authenticate?: RequestHandler;
-  aiRateLimit?: RequestHandler;
+  aiRateLimit?: RequestHandler | RequestHandler[];
   createProvider?: typeof createTrendProvider;
   analyzeIdea?: typeof analyzeIdea;
   analyzeIdeaForCreator?: typeof analyzeIdeaForCreator;
@@ -78,7 +78,7 @@ function aiFailure(error: unknown, operation: string): {
 export function createTrendsRouter(dependencies: TrendsRouterDependencies = {}) {
 const router = Router();
 const authenticate = dependencies.authenticate ?? requireAuth;
-const limitAI = dependencies.aiRateLimit ?? aiLimiter;
+const limitAI: RequestHandler = Router().use(dependencies.aiRateLimit ?? aiLimiters);
 const getProvider = dependencies.createProvider ?? createTrendProvider;
 const analyze = dependencies.analyzeIdea ?? analyzeIdea;
 const analyzeForCreator = dependencies.analyzeIdeaForCreator ?? analyzeIdeaForCreator;

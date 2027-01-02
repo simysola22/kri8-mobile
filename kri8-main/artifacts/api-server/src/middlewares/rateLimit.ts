@@ -70,3 +70,32 @@ export const aiLimiter = rateLimit({
   message: { error: "AI request limit exceeded. Please try again later.", code: "AI_RATE_LIMITED" },
   keyGenerator: accountOrIpKey,
 });
+
+const DEFAULT_AI_DAILY_LIMIT = 30;
+
+/** Read AI_DAILY_LIMIT, ignoring anything that is not a positive whole number. */
+export function parseAiDailyLimit(value: string | undefined): number {
+  const trimmed = value?.trim() ?? "";
+  return /^[1-9]\d{0,5}$/.test(trimmed) ? Number(trimmed) : DEFAULT_AI_DAILY_LIMIT;
+}
+
+/**
+ * Per-account cap on paid AI requests. The 24 hours start at the first request.
+ * Failed requests count too, because the provider may still charge for them.
+ */
+export function createAiDailyLimiter(limit: number) {
+  return rateLimit({
+    windowMs: 24 * 60 * 60 * 1000,
+    max: limit,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: {
+      error: `You have used all ${limit} AI requests for today. Please try again tomorrow.`,
+      code: "AI_DAILY_LIMIT_REACHED",
+    },
+    keyGenerator: accountOrIpKey,
+  });
+}
+
+/** The per-minute limit runs first so requests it rejects do not use up the day. */
+export const aiLimiters = [aiLimiter, createAiDailyLimiter(parseAiDailyLimit(process.env.AI_DAILY_LIMIT))];
