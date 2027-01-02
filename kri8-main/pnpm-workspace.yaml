@@ -102,9 +102,9 @@ overrides:
   metro-transform-worker: 0.83.8
   ob1: 0.83.8
   brace-expansion@>=4.0.0 <6.0.0: '5.1.6'
-  js-yaml@>=4.0.0 <5.0.0: '4.3.2'
+  js-yaml@>=4.0.0 <5.0.0: '4.3.3'
   ws@>=8.0.0 <9.0.0: '8.23.4'
-  'js-yaml@4.2.0': '4.3.2'
+  'js-yaml@4.2.0': '4.3.3'
   'ws@8.21.1': '8.23.4'
   # replit uses linux-x64 only, we can exclude all other platforms
   # Keep esbuild 0.27.3 for Vite/Drizzle toolchain compatibility. The remaining
