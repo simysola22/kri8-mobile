@@ -35,6 +35,7 @@ import ExportsPage from "./pages/exports";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AuthSignInPage, AuthSignUpPage } from "./pages/auth";
 import TermsPage from "./pages/terms";
+import DeleteAccountPage from "./pages/delete-account";
 import NotFound from "./pages/not-found";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -133,6 +134,7 @@ function DevRoutes() {
   return (
     <Switch>
       <Route path="/terms" component={TermsPage} />
+      <Route path="/delete-account" component={DeleteAccountPage} />
       <Route path="/sign-in/*?">
         <DevSignInPage basePath={basePath} />
       </Route>
@@ -292,6 +294,7 @@ function ClerkRoutes() {
   return (
     <Switch>
       <Route path="/terms" component={TermsPage} />
+      <Route path="/delete-account" component={DeleteAccountPage} />
       <Route path="/" component={HomeRedirect} />
       <Route path="/sign-in/*?">
         <AuthSignInPage />

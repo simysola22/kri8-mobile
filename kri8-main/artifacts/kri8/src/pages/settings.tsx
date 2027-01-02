@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { DeleteAccountSection } from "@/components/DeleteAccountSection";
 import { THEMES, applyTheme } from "@/lib/themes";
 import { useGetMe, useUpdateMe, getGetMeQueryKey } from "@workspace/api-client-react";
 import { queryClient } from "@/lib/queryClient";
@@ -138,6 +139,8 @@ export default function Settings() {
             })}
           </div>
         </section>
+
+        <DeleteAccountSection />
       </div>
     </AppLayout>
   );
