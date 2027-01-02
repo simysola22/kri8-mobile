@@ -6,6 +6,7 @@ import { z } from "zod";
 import { isDevMode } from "../middlewares/devAuthMiddleware";
 import { validateBody } from "../middlewares/validate";
 import { searchLimiter } from "../middlewares/rateLimit";
+import { getDeletionState } from "../lib/deletedAccounts";
 
 const router = Router();
 const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,30}$/;
@@ -87,6 +88,14 @@ export const requireAuth = (req: any, res: any, next: any) => {
   const effective = userId || devUserId || null;
   if (!effective) {
     res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+  // Some routes create the user on first use, which would undo a deletion.
+  const deletion = getDeletionState(effective);
+  if (deletion) {
+    res.status(401).json(deletion === "deleted"
+      ? { error: "This account has been deleted", code: "ACCOUNT_DELETED" }
+      : { error: "This account is being deleted", code: "ACCOUNT_DELETION_IN_PROGRESS" });
     return;
   }
   req.clerkUserId = effective;

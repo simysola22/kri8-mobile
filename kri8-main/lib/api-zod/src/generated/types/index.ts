@@ -6,6 +6,8 @@
  * OpenAPI spec version: 0.2.0
  */
 
+export * from './accountDeletion';
+export * from './accountDeletionConfirmation';
 export * from './branchInput';
 export * from './contentCategory';
 export * from './conversation';

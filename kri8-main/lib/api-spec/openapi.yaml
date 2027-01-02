@@ -65,6 +65,23 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/User"
+    delete:
+      operationId: deleteMe
+      tags: [users]
+      summary: Permanently delete the current user's account and content
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountDeletion"
+      responses:
+        "204":
+          description: Account deleted
+        "401":
+          description: Unauthorized. The code ACCOUNT_DELETED means the account is already gone.
+        "502":
+          description: Content was deleted but the sign-in was not; retry to finish
 
   /users/me/push-token:
     post:
@@ -862,6 +879,14 @@ components:
         avatarUrl:
           type: ["string", "null"]
       required: [id]
+
+    AccountDeletion:
+      type: object
+      properties:
+        confirmation:
+          type: string
+          enum: [DELETE]
+      required: [confirmation]
 
     UserUpdate:
       type: object

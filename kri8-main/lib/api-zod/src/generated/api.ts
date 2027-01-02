@@ -60,6 +60,16 @@ export const UpdateMeResponse = zod.object({
 
 
 /**
+ * @summary Permanently delete the current user's account and content
+ */
+export const DeleteMeBody = zod.object({
+  "confirmation": zod.enum(['DELETE'])
+})
+
+export const DeleteMeResponse = zod.void()
+
+
+/**
  * @summary Search users by name or username
  */
 export const SearchUsersQueryParams = zod.object({

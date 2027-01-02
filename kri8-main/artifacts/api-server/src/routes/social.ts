@@ -131,6 +131,24 @@ interface SocialRouterDependencies {
   authenticate?: RequestHandler;
 }
 
+// TODO(production-scale): this registry is process-local. Blocking/unfriending can
+// close streams only on this API instance. Add shared pub/sub or enforce a single
+// API instance before horizontal scaling; cover cross-instance delivery in tests.
+// SSE: in-memory registry of active client connections keyed by userId
+type SseClient = { res: any; partnerId: number };
+const MAX_ACTIVE_SSE_PER_USER = 5;
+const sseClients = new Map<number, Set<SseClient>>();
+
+/** End every live message stream to or about a user whose account is gone. */
+export function closeUserStreams(userId: number): void {
+  for (const [ownerId, clients] of sseClients) {
+    for (const client of clients) {
+      if (ownerId !== userId && client.partnerId !== userId) continue;
+      try { client.res.end(); } catch { /* connection already closed */ }
+    }
+  }
+}
+
 export function createSocialRouter(dependencies: SocialRouterDependencies = {}) {
 const router = Router();
 const database = dependencies.database ?? db;
@@ -672,14 +690,6 @@ async function sendExpoPush(userId: number, senderId: number, senderName: string
     console.warn("[Push] Notification delivery unavailable:", error);
   }
 }
-
-// TODO(production-scale): this registry is process-local. Blocking/unfriending can
-// close streams only on this API instance. Add shared pub/sub or enforce a single
-// API instance before horizontal scaling; cover cross-instance delivery in tests.
-// SSE: in-memory registry of active client connections keyed by userId
-type SseClient = { res: any; partnerId: number };
-const MAX_ACTIVE_SSE_PER_USER = 5;
-const sseClients = new Map<number, Set<SseClient>>();
 
 function notifySseClients(userId: number, senderId: number, data: object) {
   const clients = sseClients.get(userId);

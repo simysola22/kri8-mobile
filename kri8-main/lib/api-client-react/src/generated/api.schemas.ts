@@ -38,6 +38,17 @@ export interface UserPublic {
   avatarUrl?: string | null;
 }
 
+export type AccountDeletionConfirmation = typeof AccountDeletionConfirmation[keyof typeof AccountDeletionConfirmation];
+
+
+export const AccountDeletionConfirmation = {
+  DELETE: 'DELETE',
+} as const;
+
+export interface AccountDeletion {
+  confirmation: AccountDeletionConfirmation;
+}
+
 export interface UserUpdate {
   name?: string;
   username?: string;
