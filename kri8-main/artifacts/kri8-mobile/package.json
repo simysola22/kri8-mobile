@@ -10,6 +10,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
     "lint": "expo lint"
   },
   "dependencies": {

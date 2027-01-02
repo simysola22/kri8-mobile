@@ -117,6 +117,10 @@ export function useTrendContentBreakdown(topic: TrendTopic | null) {
       }),
     }),
     staleTime: 30 * 60 * 1000,
-    retry: 1,
+    // Each attempt is a paid AI call: the user retries with the button, and
+    // focus or reconnect events must not repeat a failed request.
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }

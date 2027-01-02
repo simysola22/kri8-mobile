@@ -1,8 +1,8 @@
 /**
  * AIAssistantService
  *
- * Contextual AI assistance that works invisibly while the user types.
- * Does NOT create a separate AI page — suggestions feel automatic and in-context.
+ * Contextual AI assistance on the capture screen.
+ * Every call is paid, so callers must only use it for an explicit user action.
  *
  * Suggests titles and hooks using the existing inspiration API contract.
  */
@@ -43,7 +43,7 @@ export interface AssistantContext {
 
 /**
  * Request AI suggestions for the current idea content.
- * Debounce calls at the hook layer — do not call on every keystroke here.
+ * Call only from an explicit user action, never from a typing effect.
  */
 export async function getAISuggestions(
   token: string,

@@ -9,11 +9,16 @@ import {
   AIProviderError,
   type TrendProvider,
   type KeywordTrend,
+  type TrendDashboard,
 } from "@workspace/trend-engine";
 import { requireAuth } from "./users";
 import { aiLimiter, searchLimiter } from "../middlewares/rateLimit";
+import { createTtlCache } from "../lib/ttlCache";
 
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const DASHBOARD_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+// A YouTube keyword search costs 100 of the 10,000 free daily quota units.
+const KEYWORD_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const KEYWORD_CACHE_MAX_ENTRIES = 500;
 const ideaRequestSchema = z.object({
   title: z.string().trim().min(1).max(240),
   notes: z.string().trim().max(2000).optional().default(""),
@@ -79,19 +84,20 @@ const analyze = dependencies.analyzeIdea ?? analyzeIdea;
 const analyzeForCreator = dependencies.analyzeIdeaForCreator ?? analyzeIdeaForCreator;
 const analyzeContent = dependencies.analyzeTrendContent ?? analyzeTrendContent;
 const inspire = dependencies.generateInspiration ?? generateInspiration;
-let dashboardCache: { data: unknown; expiresAt: number } | null = null;
+const dashboardCache = createTtlCache<TrendDashboard>({ ttlMs: DASHBOARD_CACHE_TTL_MS, maxEntries: 1 });
+const keywordCache = createTtlCache<KeywordTrend[]>({
+  ttlMs: KEYWORD_CACHE_TTL_MS,
+  maxEntries: KEYWORD_CACHE_MAX_ENTRIES,
+});
+const loadDashboard = () =>
+  dashboardCache.getOrLoad("dashboard", async () => getProvider().getDashboard());
+const loadKeywordTrends = (query: string) =>
+  keywordCache.getOrLoad(query.toLowerCase(), async () => getProvider().getKeywordTrends([query]));
+
 // GET /api/trends/dashboard
 router.get("/dashboard", authenticate, searchLimiter, async (req: any, res): Promise<void> => {
   try {
-    if (dashboardCache && dashboardCache.expiresAt > Date.now()) {
-      res.json(dashboardCache.data);
-      return;
-    }
-
-    const provider = getProvider();
-    const dashboard = await provider.getDashboard();
-    dashboardCache = { data: dashboard, expiresAt: Date.now() + CACHE_TTL_MS };
-    res.json(dashboard);
+    res.json(await loadDashboard());
   } catch (err) {
     req.log.error({ err }, "Failed to get trend dashboard");
     res.status(isConfigurationError(err) ? 503 : 502).json({
@@ -110,8 +116,7 @@ router.post("/analyze", authenticate, limitAI, async (req: any, res): Promise<vo
     }
     const { title, notes } = input.data;
 
-    const provider = getProvider();
-    const dashboard = await provider.getDashboard();
+    const dashboard = await loadDashboard();
     const trendAnalysis = analyze(title, notes, dashboard);
     const creatorInsight = await analyzeForCreator(
       title,
@@ -144,8 +149,7 @@ router.post("/inspire", authenticate, limitAI, async (req: any, res): Promise<vo
     let keywordTrends: KeywordTrend[] = [];
     let trendContextAvailable = true;
     try {
-      const provider = getProvider();
-      keywordTrends = await provider.getKeywordTrends([canonicalQuery]);
+      keywordTrends = await loadKeywordTrends(canonicalQuery);
     } catch (trendError) {
       trendContextAvailable = false;
       req.log.warn({ err: trendError }, "Trend context unavailable for AI inspiration");

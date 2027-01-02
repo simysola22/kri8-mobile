@@ -276,7 +276,19 @@ export default function CaptureScreen() {
                 </View>
               ) : null}
 
-              {(ai.isLoading || ai.isError || Object.keys(ai.suggestions).length > 0) && (
+              {/* AI requests are paid, so they only run when the user taps. */}
+              <GlassButton
+                onPress={ai.triggerSuggestions}
+                loading={ai.isLoading}
+                disabled={!ai.canRequest}
+                variant="secondary"
+                size="sm"
+                fullWidth
+              >
+                Get AI suggestions
+              </GlassButton>
+
+              {(ai.isLoading || ai.isError || ai.isEmpty || Object.keys(ai.suggestions).length > 0) && (
                 <View style={[styles.aiCard, { borderColor: theme.border }]}>
                   <View style={styles.aiHeader}>
                     <Text style={[styles.aiTitle, { color: theme.text }]}>AI suggestions</Text>
@@ -294,6 +306,11 @@ export default function CaptureScreen() {
                   {ai.isError && (
                     <Text style={[styles.aiText, { color: theme.error }]}>
                       Suggestions are unavailable right now. Your draft is safe.
+                    </Text>
+                  )}
+                  {ai.isEmpty && (
+                    <Text style={[styles.aiText, { color: theme.textMuted }]}>
+                      No suggestions this time. Add more detail and try again.
                     </Text>
                   )}
                   {ai.suggestions.title && (

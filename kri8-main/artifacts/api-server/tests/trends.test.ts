@@ -151,3 +151,97 @@ test("paid AI routes enforce the shared per-user request limit", async () => {
     await server.close();
   }
 });
+
+const inspiration = {
+  canonicalQuery: "House hunting",
+  relatedIdeas: [],
+  alternativeHooks: [],
+  titleSuggestions: [],
+  audienceQuestions: [],
+  source: "openai" as const,
+};
+
+function post(url: string, title: string) {
+  return fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title }),
+  });
+}
+
+test("repeated and concurrent inspiration requests reuse one YouTube keyword search", async () => {
+  const searches: string[][] = [];
+  const server = await start(createTrendsRouter({
+    authenticate,
+    aiRateLimit: (_req, _res, next) => next(),
+    createProvider: () => ({
+      ...provider,
+      async getKeywordTrends(keywords) {
+        searches.push(keywords);
+        return [];
+      },
+    }),
+    generateInspiration: async () => inspiration,
+  }));
+  try {
+    const responses = await Promise.all([
+      post(`${server.url}/inspire`, "House hunting"),
+      post(`${server.url}/inspire`, "house  hunting"),
+    ]);
+    responses.push(await post(`${server.url}/inspire`, "HOUSE HUNTING"));
+    assert.deepEqual(responses.map((response) => response.status), [200, 200, 200]);
+    assert.equal(searches.length, 1);
+    await post(`${server.url}/inspire`, "Something else");
+    assert.equal(searches.length, 2);
+  } finally {
+    await server.close();
+  }
+});
+
+test("a failed keyword search is not cached and does not block inspiration", async () => {
+  let attempts = 0;
+  const server = await start(createTrendsRouter({
+    authenticate,
+    aiRateLimit: (_req, _res, next) => next(),
+    createProvider: () => ({
+      ...provider,
+      async getKeywordTrends() {
+        attempts += 1;
+        if (attempts === 1) throw new Error("YouTube provider timed out");
+        return [];
+      },
+    }),
+    generateInspiration: async () => inspiration,
+  }));
+  try {
+    const first = await (await post(`${server.url}/inspire`, "House hunting")).json() as { trendContextAvailable: boolean };
+    const second = await (await post(`${server.url}/inspire`, "House hunting")).json() as { trendContextAvailable: boolean };
+    assert.deepEqual([first.trendContextAvailable, second.trendContextAvailable], [false, true]);
+  } finally {
+    await server.close();
+  }
+});
+
+test("analysis shares the dashboard cache instead of calling the provider every time", async () => {
+  let dashboardCalls = 0;
+  const server = await start(createTrendsRouter({
+    authenticate,
+    aiRateLimit: (_req, _res, next) => next(),
+    createProvider: () => ({
+      ...provider,
+      async getDashboard() {
+        dashboardCalls += 1;
+        return emptyDashboard;
+      },
+    }),
+    analyzeIdeaForCreator: (async () => ({ audienceFit: "fit", recommendedHook: "hook" })) as never,
+  }));
+  try {
+    assert.equal((await fetch(`${server.url}/dashboard`)).status, 200);
+    assert.equal((await post(`${server.url}/analyze`, "House hunting")).status, 200);
+    assert.equal((await post(`${server.url}/analyze`, "Another idea")).status, 200);
+    assert.equal(dashboardCalls, 1);
+  } finally {
+    await server.close();
+  }
+});
