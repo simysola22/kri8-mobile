@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect } from 'react';
 import { View, Text, Platform, StyleSheet, AppState, Alert, Animated, Easing } from 'react-native';
-import { Slot, useRouter, useSegments } from 'expo-router';
+import { Slot, useRootNavigationState, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { ClerkProvider, ClerkLoaded, ClerkLoading, useAuth, useUser } from '@clerk/expo';
@@ -12,7 +12,13 @@ import { queryClient } from '@/api/queryClient';
 import { ThemeProvider, useActiveTheme } from '@/stores/theme';
 import { useOfflineSync } from '@/hooks/useOfflineSync';
 import { analytics } from '@/services/analytics/AnalyticsService';
-import { setupNotifications, unregisterNotifications, onNotificationAction } from '@/services/NotificationService';
+import {
+  setupNotifications,
+  unregisterNotifications,
+  onNotificationAction,
+  markConversationRead,
+} from '@/services/NotificationService';
+import { getMarkReadSenderId, resolveNotificationRoute } from '@/lib/notificationRouting';
 import { parseDeepLink, routeToExpoPath } from '@/lib/deepLinking';
 import { useBiometric } from '@/hooks/useBiometric';
 import { GlassButton } from '@/components/ui/GlassButton';
@@ -176,37 +182,41 @@ function AuthGuard() {
   }, [isSignedIn, user, getToken]);
 
   // ── Notification action routing ─────────────────────────────
+  // Hold the destination until the user is signed in and the app is unlocked;
+  // NotificationNavigator consumes it from inside the lock gate.
+  const [pendingRoute, setPendingRoute] = React.useState<string | null>(null);
+  const clearPendingRoute = React.useCallback(() => setPendingRoute(null), []);
+  const getTokenRef = React.useRef(getToken);
+  useLayoutEffect(() => {
+    getTokenRef.current = getToken;
+  });
+
   useEffect(() => {
-    const unsubscribe = onNotificationAction((action, data) => {
-      switch (action) {
-        case 'open_idea':
-        case 'open': {
-          const ideaId = data.ideaId;
-          if (ideaId) router.push(`/(tabs)/ideas/${ideaId}` as never);
-          break;
-        }
-        case 'reply': {
-          const senderId = data.senderId;
-          if (senderId && /^\d+$/.test(String(senderId)) && Number(senderId) > 0) {
-            router.push(`/(tabs)/community/messages/${senderId}` as never);
-          } else {
-            router.push(`/(tabs)/community` as never);
+    return onNotificationAction((action, data) => {
+      const senderId = getMarkReadSenderId(action, data);
+      if (senderId) {
+        void (async () => {
+          try {
+            const token = await getTokenRef.current();
+            if (!token) return;
+            await markConversationRead(token, senderId);
+            await queryClient.invalidateQueries({ queryKey: ['social'] });
+          } catch {
+            // Best effort: the messages stay unread and can be opened normally.
           }
-          break;
-        }
-        default:
-          break;
+        })();
+        return;
       }
 
-      // Route from deep link data if present
-      if (data.deepLink && typeof data.deepLink === 'string') {
-        const route = parseDeepLink(data.deepLink);
-        if (route) router.push(routeToExpoPath(route) as never);
-        analytics.track('deep_link_opened', { source: 'notification' });
-      }
+      const route = resolveNotificationRoute(action, data, (url) => {
+        const deepLink = parseDeepLink(url);
+        return deepLink ? routeToExpoPath(deepLink) : null;
+      });
+      if (!route) return;
+      setPendingRoute(route);
+      if (data.deepLink) analytics.track('deep_link_opened', { source: 'notification' });
     });
-    return unsubscribe;
-  }, [router]);
+  }, []);
 
   // ── Auth redirect ───────────────────────────────────────────
   useEffect(() => {
@@ -222,8 +232,38 @@ function AuthGuard() {
   return (
     <AppLockGate isSignedIn={isSignedIn} signOut={secureSignOut}>
       <Slot />
+      <NotificationNavigator
+        route={isSignedIn ? pendingRoute : null}
+        onNavigated={clearPendingRoute}
+      />
     </AppLockGate>
   );
+}
+
+/**
+ * Opens the screen for a tapped notification. Rendered inside AppLockGate so a
+ * locked app never navigates to private content, and waits for the navigator to
+ * mount so a tap that cold-starts the app is not lost.
+ */
+function NotificationNavigator({
+  route,
+  onNavigated,
+}: {
+  route: string | null;
+  onNavigated: () => void;
+}) {
+  const router = useRouter();
+  const segments = useSegments();
+  const isNavigationReady = Boolean(useRootNavigationState()?.key);
+  const isInTabs = segments[0] === '(tabs)';
+
+  useEffect(() => {
+    if (!route || !isNavigationReady || !isInTabs) return;
+    router.push(route as never);
+    onNavigated();
+  }, [route, isNavigationReady, isInTabs, router, onNavigated]);
+
+  return null;
 }
 
 function AppLockGate({

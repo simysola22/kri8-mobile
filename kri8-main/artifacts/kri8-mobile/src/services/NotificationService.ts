@@ -15,8 +15,22 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { analytics } from './analytics/AnalyticsService';
+import { createResponseDeduplicator, type NotificationData } from '@/lib/notificationRouting';
 
 const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://kri8-obvh.onrender.com';
+
+// Without a handler, the OS silently drops notifications that arrive while the
+// app is open. Notification presentation is not supported on web.
+if (Platform.OS !== 'web') {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    }),
+  });
+}
 
 async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs: number): Promise<Response> {
   const controller = new AbortController();
@@ -135,6 +149,15 @@ export async function setupNotifications(token: string): Promise<void> {
   }
 }
 
+/** Mark a conversation as read from the "Mark Read" notification button. */
+export async function markConversationRead(authToken: string, senderId: number): Promise<void> {
+  // Fetching a conversation marks the partner's messages as read on the server.
+  const response = await fetchWithTimeout(`${API_BASE}/api/social/messages/${senderId}?limit=1`, {
+    headers: { Authorization: `Bearer ${authToken}` },
+  }, 8_000);
+  if (!response.ok) throw new Error(`Could not mark conversation as read (${response.status})`);
+}
+
 /** Remove the current device token before the user signs out. */
 export async function unregisterNotifications(authToken: string): Promise<void> {
   try {
@@ -156,22 +179,32 @@ export async function unregisterNotifications(authToken: string): Promise<void> 
 
 export type NotificationActionHandler = (
   action: string,
-  data: Record<string, string | number>,
-) => void | Promise<void>;
+  data: NotificationData,
+) => void;
+
+const isNewResponse = createResponseDeduplicator();
 
 /**
- * Register a handler for notification actions (button taps).
+ * Register a handler for notification taps and action buttons, including the
+ * tap that launched the app from a terminated state.
  * Returns an unsubscribe function.
  */
 export function onNotificationAction(handler: NotificationActionHandler): () => void {
-  const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+  if (Platform.OS === 'web') return () => undefined;
+
+  const handleResponse = (response: Notifications.NotificationResponse) => {
     const actionId = response.actionIdentifier;
-    const data = (response.notification.request.content.data ?? {}) as Record<string, string | number>;
+    if (!isNewResponse(response.notification.request.identifier, actionId)) return;
+    // Otherwise the next cold start would replay this response.
+    Notifications.clearLastNotificationResponse();
 
     analytics.track('notification_opened', { action: actionId });
+    handler(actionId, response.notification.request.content.data ?? {});
+  };
 
-    void handler(actionId, data);
-  });
+  const sub = Notifications.addNotificationResponseReceivedListener(handleResponse);
+  const launchResponse = Notifications.getLastNotificationResponse();
+  if (launchResponse) handleResponse(launchResponse);
   return () => sub.remove();
 }
 
