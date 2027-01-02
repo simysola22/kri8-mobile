@@ -91,7 +91,7 @@ These come from the code. Do not log them again as new bugs. Do report any behav
 | G1 | The phone app has no screen to edit an idea's title, insight or notes, or to create a branch. | Do these in the web app. On the phone, "editing" means the **Public profile** switch and **Mark used**. |
 | G2 | The phone app has no calendar, share or export screen. | Calendar and exports are tested in the web app. |
 | G3 | Neither app has a control to make a whole profile public, or to schedule an idea for a date. | Public profiles and scheduled calendar dates need data set by the owner. |
-| G4 | Web **Mark as Used** sends a full date and time, but the API accepts only `YYYY-MM-DD`. | **Expected to fail** with HTTP 400 and no message. See IDEA-07. |
+| G4 | Web **Mark as Used** sent a date the API rejects at `6d396f8`. Fixed in the commits after `2ace5fc`. | IDEA-07 should pass on newer builds. |
 | G5 | Retrying an older paused change can overwrite a newer one. | **Expected to fail.** See CON-05. |
 | G6 | There is no conflict warning. If two devices change the same field, the last change received wins. | CON-01 to CON-03 check that this happens predictably. |
 | G7 | Only new messages send push notifications. Friend requests, trends and reminders do not. | There is no test for those notification types. |
@@ -310,7 +310,7 @@ Run ENV-01 to ENV-03 on separate builds. Their wrong settings are deliberate, so
   - **Before:** Two unused ideas.
   - **Do:** On the phone, tap **Mark used** on the first. On the web, click **Mark as Used** on the second, then reload the page.
   - **Expect:** Both show as used and stay used.
-  - **Fail if:** Either returns to unused. **The web half is expected to fail (G4).**
+  - **Fail if:** Either returns to unused. The web half fails only on builds without the G4 fix.
   - **Record:** Phone screenshot and the web request status code.
 
 - [ ] **IDEA-08 · Delete an idea and its branches** (Android and iPhone · needs Backend)
@@ -956,7 +956,7 @@ Real-device testing is complete only when:
 - every test has a result on each platform it names;
 - there are no open Critical or High bugs;
 - ENV, AUTH-06, PUSH-08, IDEA-09 and SHARE-01 all pass on both platforms where applicable;
-- G4 and G5 are fixed and retested, or the owner accepts them in writing;
+- the G4 fix is confirmed by IDEA-07, and G5 is fixed and retested or accepted by the owner in writing;
 - every Blocked test has an owner and a reason.
 
 Passing this plan does not replace the migration rehearsal, load test, backup restore or production configuration review.
