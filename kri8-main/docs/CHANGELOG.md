@@ -2,6 +2,12 @@
 
 Dates are in UTC. Commit hashes refer to `codex/kri8-production-finalization`. All entries below are on the branch and pushed together.
 
+## 2027-01-02 (Terms draft)
+
+### Legal
+- `/terms` now holds a full draft of 19 sections in place of the earlier outline. It covers eligibility, the AI features, content ownership and licence, acceptable use, reporting and appeals (DSA-style), blocking, subscriptions and refunds, in-app and web account deletion, third parties, termination, disclaimers, liability, governing law and contact. Every business fact is a highlighted `[PLACEHOLDER]`. The banner says the draft is not approved. Effective date is `[DATE OF APPROVAL]`. Research basis: Apple guideline 5.1.1(v), Google Play's account deletion policy, DSA hosting obligations, Apple auto-renewable subscription rules.
+- Not published. The page goes live only with the next web deploy, which still needs approval.
+
 ## 2027-01-02 (review packs)
 
 ### Documentation
