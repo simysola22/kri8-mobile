@@ -10,6 +10,7 @@ import {
   incrementRetry,
   pauseMutation,
   getNextRetryAt,
+  supersedeOlderChanges,
 } from '@/stores/offlineQueue';
 import { analytics } from '@/services/analytics/AnalyticsService';
 import { queryClient } from '@/api/queryClient';
@@ -75,6 +76,7 @@ export async function runSync(
       if (getCurrentUserId && getCurrentUserId() !== ownerId) break;
       try {
         await replayMutation(mutation, token);
+        supersedeOlderChanges(mutation, ownerId);
         dequeue(mutation.id, ownerId);
         successCount++;
       } catch (error) {

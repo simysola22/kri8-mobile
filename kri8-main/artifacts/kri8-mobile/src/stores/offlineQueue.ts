@@ -133,6 +133,56 @@ export function hasPendingMutation(path: string, ownerId?: string): boolean {
     && readQueue(ownerId).some((mutation) => isRetryable(mutation) && resourceOf(mutation.path) === resource);
 }
 
+/** Idea fields a change overwrites. `all` means the idea itself is gone. */
+function fieldsWrittenBy(mutation: Pick<QueuedMutation, 'method' | 'path' | 'body'>): Set<string> | 'all' {
+  if (mutation.method === 'DELETE') return 'all';
+  if (mutation.path.endsWith('/mark-used')) return new Set(['isUsed', 'usedDate']);
+  if (mutation.method === 'PATCH' && mutation.body && typeof mutation.body === 'object') {
+    return new Set(Object.keys(mutation.body));
+  }
+  return new Set();
+}
+
+/**
+ * Call after the server accepts a change. Older saved changes to the same idea
+ * lose the fields it overwrote, so retrying them cannot bring back old values.
+ * Fields the newer change did not touch stay available to retry.
+ *
+ * `newer` is either a replayed queue entry (everything saved before it is older)
+ * or a request sent directly at `sentAt`.
+ */
+export function supersedeOlderChanges(
+  newer: Pick<QueuedMutation, 'method' | 'path' | 'body'> & { id?: string },
+  ownerId?: string,
+  sentAt: number = Infinity,
+): void {
+  const resource = resourceOf(newer.path);
+  const overwritten = fieldsWrittenBy(newer);
+  if (!resource || (overwritten !== 'all' && overwritten.size === 0)) return;
+
+  const isOverwritten = (field: string) => overwritten === 'all' || overwritten.has(field);
+  const queue = readQueue(ownerId);
+  const ownIndex = queue.findIndex((mutation) => mutation.id === newer.id);
+  let changed = false;
+  const next = queue.flatMap((mutation, index) => {
+    const isOlder = ownIndex === -1 ? mutation.timestamp <= sentAt : index < ownIndex;
+    if (!isOlder || resourceOf(mutation.path) !== resource) return [mutation];
+
+    if (mutation.path.endsWith('/mark-used')) {
+      if (!isOverwritten('isUsed')) return [mutation];
+      changed = true;
+      return [];
+    }
+    if (mutation.method !== 'PATCH' || !mutation.body || typeof mutation.body !== 'object') return [mutation];
+    const fields = Object.entries(mutation.body);
+    const remaining = fields.filter(([field]) => !isOverwritten(field));
+    if (remaining.length === fields.length) return [mutation];
+    changed = true;
+    return remaining.length ? [{ ...mutation, body: Object.fromEntries(remaining) }] : [];
+  });
+  if (changed) writeQueue(next, ownerId);
+}
+
 /** Return the next scheduled retry time for this account, if any. */
 export function getNextRetryAt(ownerId?: string): number | undefined {
   const times = readQueue(ownerId)

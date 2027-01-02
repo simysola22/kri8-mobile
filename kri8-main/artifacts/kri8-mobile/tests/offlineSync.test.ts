@@ -10,9 +10,13 @@ import {
   hasPendingMutation,
   incrementRetry,
   pauseMutation,
+  retryQueuedMutation,
+  setQueueOwner,
+  supersedeOlderChanges,
 } from '../src/stores/offlineQueue';
 import { createTokenUnavailableError, shouldQueueError } from '../src/lib/offlineMutationPolicy';
 import { runSync, scheduleSync } from '../src/services/syncEngine';
+import { sendOrQueue } from '../src/services/ideaWrites';
 
 const OWNER = 'account-a';
 const store = new Map<string, string>();
@@ -142,4 +146,84 @@ test('a write queued while online is retried, unless the account changed', async
   mock.timers.tick(5_000);
   await flush();
   assert.deepEqual(bodies, ['queued']);
+});
+
+/** Applies writes the way the server does, so tests can check the final idea. */
+function stubServer(idea: Record<string, unknown>) {
+  globalThis.fetch = (async (_input, init) => {
+    Object.assign(idea, JSON.parse(String(init?.body)));
+    return Response.json(idea);
+  }) as typeof fetch;
+  return idea;
+}
+const patchNow = (body: Record<string, unknown>) =>
+  sendOrQueue({ method: 'PATCH', path: '/ideas/1', body }, getToken, OWNER);
+const pausedBodies = () => getPausedQueue(OWNER).map((item) => item.body);
+
+test('retrying an old paused change cannot undo a newer saved one', async () => {
+  const idea = stubServer({ isProfileVisible: false });
+  const old = enqueue({ method: 'PATCH', path: '/ideas/1', body: { isProfileVisible: true } }, OWNER);
+  pauseMutation(old.id, OWNER, 'HTTP 500');
+
+  mock.timers.tick(1_000);
+  await patchNow({ isProfileVisible: false });
+  retryQueuedMutation(old.id, OWNER);
+  await runSync(getToken, OWNER, currentUser);
+  assert.equal(idea.isProfileVisible, false);
+  assert.equal(getQueueSize(OWNER), 0);
+});
+
+test('fields the newer change did not touch can still be retried', async () => {
+  const idea = stubServer({});
+  const old = enqueue({ method: 'PATCH', path: '/ideas/1', body: { title: 'old', notes: 'keep me' } }, OWNER);
+  pauseMutation(old.id, OWNER);
+  await patchNow({ title: 'new' });
+  assert.deepEqual(pausedBodies(), [{ notes: 'keep me' }]);
+  retryQueuedMutation(old.id, OWNER);
+  await runSync(getToken, OWNER, currentUser);
+  assert.deepEqual(idea, { title: 'new', notes: 'keep me' });
+});
+
+test('a newer change replayed from the queue also wins', async () => {
+  const bodies = stubApi();
+  const old = edit(1, 'old');
+  pauseMutation(old.id, OWNER);
+  edit(1, 'new');
+  await runSync(getToken, OWNER, currentUser);
+  assert.deepEqual(bodies, ['new']);
+  assert.equal(retryQueuedMutation(old.id, OWNER), false);
+});
+
+test('a newer change that was not saved leaves the paused one alone', async () => {
+  pauseMutation(edit(1, 'old').id, OWNER);
+  for (const status of [400, 503]) {
+    stubApi([status]);
+    await patchNow({ title: 'new' }).catch(() => undefined);
+    assert.deepEqual(pausedBodies(), [{ title: 'old' }], String(status));
+  }
+});
+
+test('only older changes to the same idea and account are replaced', () => {
+  setQueueOwner(OWNER);
+  for (const id of [1, 2, 11]) pauseMutation(edit(id, `idea ${id}`).id, OWNER);
+  const sentAt = Date.now();
+  mock.timers.tick(1);
+  pauseMutation(edit(1, 'made later').id, OWNER);
+  const newer = { method: 'PATCH' as const, path: '/ideas/1', body: { title: 'new' } };
+  supersedeOlderChanges(newer, 'account-b', sentAt);
+  assert.equal(getQueueSize(OWNER), 4);
+  supersedeOlderChanges(newer, OWNER, sentAt);
+  assert.deepEqual(pausedBodies(), [{ title: 'idea 2' }, { title: 'idea 11' }, { title: 'made later' }]);
+});
+
+test('mark used and delete replace the older changes they cover', () => {
+  const pause = (path: string, method: 'PATCH' | 'POST', body: unknown) =>
+    pauseMutation(enqueue({ method, path, body }, OWNER).id, OWNER);
+  pause('/ideas/1', 'PATCH', { isUsed: false, notes: 'note' });
+  pause('/ideas/1/mark-used', 'POST', {});
+  pause('/ideas/1/branches', 'POST', { title: 'branch' });
+  supersedeOlderChanges({ method: 'POST', path: '/ideas/1/mark-used', body: {} }, OWNER);
+  assert.deepEqual(pausedBodies(), [{ notes: 'note' }, { title: 'branch' }]);
+  supersedeOlderChanges({ method: 'DELETE', path: '/ideas/1' }, OWNER);
+  assert.deepEqual(pausedBodies(), [{ title: 'branch' }]);
 });
