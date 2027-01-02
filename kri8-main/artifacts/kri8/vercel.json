@@ -1,5 +1,6 @@
 {
-  "buildCommand": "pnpm install --no-frozen-lockfile && pnpm --filter @workspace/kri8 run build",
+  "installCommand": "npx --yes pnpm@10.34.11 install --frozen-lockfile",
+  "buildCommand": "npx --yes pnpm@10.34.11 --filter @workspace/kri8 run build",
   "outputDirectory": "dist/public",
   "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
 }
