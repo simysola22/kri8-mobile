@@ -18,6 +18,7 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { GlassButton } from '@/components/ui/GlassButton';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
+import { DeleteAccountModal } from '@/components/DeleteAccountModal';
 import { useCurrentUser, useUpdateUser, useUsernameAvailability } from '@/hooks/useUser';
 import { useIdeaStats } from '@/hooks/useIdeas';
 import { unregisterNotifications } from '@/services/NotificationService';
@@ -40,6 +41,7 @@ export default function ProfileScreen() {
   const [usernameDraft, setUsernameDraft] = React.useState('');
   const [usernameError, setUsernameError] = React.useState('');
   const [helpVisible, setHelpVisible] = React.useState(false);
+  const [deleteVisible, setDeleteVisible] = React.useState(false);
   const usernameAvailability = useUsernameAvailability(usernameDraft);
   const {
     isAvailable,
@@ -344,7 +346,17 @@ export default function ProfileScreen() {
         >
           Sign Out
         </GlassButton>
+
+        <GlassButton onPress={() => setDeleteVisible(true)} variant="danger" fullWidth size="lg">
+          Delete Account
+        </GlassButton>
       </ScrollView>
+
+      <DeleteAccountModal
+        visible={deleteVisible}
+        onClose={() => setDeleteVisible(false)}
+        onDeleted={() => setEnabled(false)}
+      />
 
       <Modal
         visible={usernameModalVisible}

@@ -15,9 +15,12 @@ export function setDraftOwner(userId: string | null): void {
   draftOwner = userId;
 }
 
+function ownerPrefix(userId: string | null): string {
+  return `${userId ? encodeURIComponent(userId) : 'anonymous'}:`;
+}
+
 function scopedKey(key: string): string {
-  const owner = draftOwner ? encodeURIComponent(draftOwner) : 'anonymous';
-  return `${owner}:${key}`;
+  return ownerPrefix(draftOwner) + key;
 }
 
 // ── Types ─────────────────────────────────────────────────────
@@ -86,6 +89,12 @@ export function clearNewIdeaDraft(): void {
 /** Clear the edit draft after successful save. */
 export function clearEditIdeaDraft(ideaId: number): void {
   storage.delete(scopedKey(editKey(ideaId)));
+}
+
+/** Remove every draft one account left on this device. */
+export function clearAllDrafts(userId: string): void {
+  const prefix = ownerPrefix(userId);
+  for (const key of storage.keys()) if (key.startsWith(prefix)) storage.delete(key);
 }
 
 // ── Helpers ───────────────────────────────────────────────────

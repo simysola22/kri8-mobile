@@ -7,6 +7,7 @@ export interface KVStorage {
   getString(key: string): string | undefined;
   set(key: string, value: string): void;
   delete(key: string): void;
+  keys(): string[];
 }
 
 export function createStorage(id: string): KVStorage {
@@ -31,6 +32,15 @@ export function createStorage(id: string): KVStorage {
         localStorage.removeItem(prefix + key);
       } catch {
         // Silently ignore
+      }
+    },
+    keys() {
+      try {
+        return Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index) ?? '')
+          .filter((key) => key.startsWith(prefix))
+          .map((key) => key.slice(prefix.length));
+      } catch {
+        return [];
       }
     },
   };

@@ -100,7 +100,7 @@ These come from the code. Do not log them again as new bugs. Do report any behav
 | G10 | Camera and Voice are placeholders that say "coming in Phase 3". Their permissions were removed after `30b6376`. | See PERM-02 and PERM-05. |
 | G11 | An idea created offline does not appear in Ideas until it syncs, so it cannot be changed before then. | See OFF-02. |
 | G12 | The idea list is kept in memory only. | After a restart without internet, earlier ideas are not available. |
-| G13 | There is no account deletion, and CSV export is marked "Soon". | Not testable. |
+| G13 | CSV export is marked "Soon". Account deletion was added after `e09ad6a`. | CSV is not testable. See AUTH-12 and AUTH-13. |
 | G14 | Web edits have no offline queue. | Web edits made offline are not saved for later. |
 
 **Suspected, not confirmed:** AUTH-09 (Face ID may ask repeatedly), TAP-07 (Mark Read when the app is closed), and LINK-01 (idea links may show "Screen not found").
@@ -257,6 +257,20 @@ Run ENV-01 to ENV-03 on separate builds. Their wrong settings are deliberate, so
   - **Expect:** The taken name is refused with a reason. The free one saves and appears in Profile.
   - **Fail if:** A duplicate saves, or the old name remains after refreshing.
   - **Record:** Screenshots of both results.
+
+- [ ] **AUTH-12 · Delete an account** (Android and iPhone · needs Backend)
+  - **Before:** Use a throwaway account C with an idea, an unfinished draft, a friend (A) and messages with A. Sign C in on a second device or the web as well.
+  - **Do:** Open Profile, tap **Delete Account**, try to delete without typing DELETE, then type it and confirm. Use the second device. Sign up again with C's email.
+  - **Expect:** Delete stays disabled until DELETE is typed. C is signed out on both devices. A no longer sees C or their messages. The new account is empty, with no old draft or recent searches.
+  - **Fail if:** C can still sign in, any old content returns, or the app stays on a private screen.
+  - **Record:** Filmed video, and a screenshot of A's friends and messages.
+
+- [ ] **AUTH-13 · Deletion without internet** (Android and iPhone · needs Backend)
+  - **Before:** Signed in as a throwaway account. Turn on airplane mode.
+  - **Do:** Try to delete the account. Reconnect, wait two minutes, and reopen the app.
+  - **Expect:** A connection message appears. The account still exists and is not deleted later by itself.
+  - **Fail if:** The app says the account was deleted, or deletes it after reconnecting.
+  - **Record:** Screenshot of the message and of the account after reconnecting.
 
 ---
 

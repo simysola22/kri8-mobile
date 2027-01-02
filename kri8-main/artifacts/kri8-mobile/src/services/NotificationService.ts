@@ -174,6 +174,15 @@ export async function unregisterNotifications(authToken: string): Promise<void> 
   }
 }
 
+/** Remove shown and scheduled notifications, which may contain private text. */
+export async function clearDeviceNotifications(): Promise<void> {
+  if (Platform.OS === 'web') return;
+  await Promise.allSettled([
+    Notifications.dismissAllNotificationsAsync(),
+    Notifications.cancelAllScheduledNotificationsAsync(),
+  ]);
+}
+
 // ── Action handler ────────────────────────────────────────────
 
 export type NotificationActionHandler = (
