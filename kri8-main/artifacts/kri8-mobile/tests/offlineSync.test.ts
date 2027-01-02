@@ -1,3 +1,4 @@
+import './reactNativeGlobals';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import {
