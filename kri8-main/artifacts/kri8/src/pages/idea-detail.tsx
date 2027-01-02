@@ -13,6 +13,7 @@ import {
   getGetIdeaStatsQueryKey,
 } from "@workspace/api-client-react";
 import { queryClient } from "@/lib/queryClient";
+import { toggleUsedUpdate } from "@/lib/ideaUsage";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -147,9 +148,10 @@ export default function IdeaDetail() {
     if (!idea) return;
     updateIdea.mutate({
       id: idea.id,
-      data: { isUsed: !idea.isUsed, usedDate: !idea.isUsed ? new Date().toISOString() : undefined }
+      data: toggleUsedUpdate(idea.isUsed)
     }, {
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetIdeaQueryKey(idea.id) })
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetIdeaQueryKey(idea.id) }),
+      onError: () => toast({ title: "Couldn't update this idea", description: "Please try again.", variant: "destructive" }),
     });
   };
 
