@@ -2,6 +2,15 @@
 
 Dates are in UTC. Commit hashes refer to `codex/kri8-production-finalization`. All entries below are on the branch and pushed together.
 
+## 2027-01-02 (review packs)
+
+### Documentation
+- Added `docs/DEPLOYMENT-CHECKLIST.md`: release scope, order (migration, API, web), environment variables to verify, pre-deploy checks, health checks, rollback and risks. Nothing deployed.
+- Added `docs/STAGING-MIGRATION-PACKET.md`: target, current schema, the 381-line migration (23 indexes, 4 tables, 2 constraints), execution and rollback plans, downtime and data-loss risks. Not approved, not run. Exact Neon branch name and restore point are still unconfirmed.
+- Added `docs/MOCKUP-SANDBOX-REVIEW.md`: contents, dependencies, CI impact and options. The folder is unchanged.
+- Added `docs/TERMS-PREPARATION.md`: section structure, 20 items the owner must supply, and a note that a placeholder Terms page is already live at `/terms`. Nothing published.
+- Added D-016 to `DECISIONS.md`.
+
 ## 2027-01-02
 
 ### Security

@@ -5,6 +5,15 @@ Each entry records a decision, why it was made, and what it means for future wor
 Status values: **Accepted** (in force), **Superseded** (replaced by a later entry), **Open** (needs an owner decision).
 
 
+## D-016: Owner approval gates every production and staging action
+**Date:** 2027-01-02 · **Status:** Accepted
+
+The owner has set these gates: no production deployment, no production or staging migration, and no publication of legal text without explicit written approval. Review packs are prepared first, covering the deployment checklist (`DEPLOYMENT-CHECKLIST.md`), the migration packet (`STAGING-MIGRATION-PACKET.md`) and the Terms preparation (`TERMS-PREPARATION.md`). Each gate is recorded here until approval is given.
+
+**Consequence.** The migration must run before the API deploy, and the API before the web app. The order is in the deployment checklist.
+
+---
+
 ## D-015: Open, for the owner: shared state before scaling out
 **Date:** 2027-01-02 · **Status:** Open
 
@@ -37,9 +46,9 @@ Before a second API instance is run, move rate limiting, stream tickets, deletio
 ---
 
 ## D-010: Keep the `mockup-sandbox` artifact until the owner decides
-**Date:** 2027-01-02 · **Status:** Open
+**Date:** 2027-01-02 · **Status:** Open (recommendation added 2027-01-02, see `MOCKUP-SANDBOX-REVIEW.md`)
 
-`artifacts/mockup-sandbox` is a separate Vite app, left over from the Replit era, and it is not used by the API, the web app or the mobile app. It was not deleted, because it is not this work's code and it is not clear whether it holds design material. **Owner decision needed:** keep it as a design sandbox, or delete it.
+`artifacts/mockup-sandbox` is a separate Vite app, left over from the Replit era, and it is not used by the API, the web app or the mobile app. It was not deleted, because it is not this work's code and it is not clear whether it holds design material. **Review:** `MOCKUP-SANDBOX-REVIEW.md` finds no importers and no production effect, but it is typechecked by CI and shares catalog versions with the web app. Recommended: move the five differing UI components into the web app after comparing them, then remove the sandbox in its own commit. **Owner decision needed.**
 
 ---
 
