@@ -110,24 +110,8 @@ app.use(cors({
 // shared limiter safely falls back to the trusted client IP.
 app.use(CLERK_PROXY_PATH, globalLimiter, clerkProxyMiddleware());
 
-// EventSource (SSE) cannot send custom headers.  In cross-origin deployments
-// (e.g. Vercel frontend → Render backend) the browser session cookie won't
-// reach the API domain either.  Promote the ?token= query param to an
-// Authorization: Bearer header so Clerk middleware can validate it normally.
-// This runs before clerkMiddleware so the header is present when Clerk parses it.
-app.use("/api/social/messages", (req, _res, next) => {
-  // EventSource cannot set Authorization headers. Accept a bearer token only
-  // on the GET stream endpoint, never on message writes.
-  if (req.method !== "GET" || !req.path.endsWith("/stream")) {
-    next();
-    return;
-  }
-  const token = req.query.token;
-  if (typeof token === "string" && token.length <= 4096 && !req.headers.authorization) {
-    req.headers.authorization = `Bearer ${token}`;
-  }
-  next();
-});
+// [STREAM-AUTH] Login tokens are no longer accepted in the URL (?token=). Message
+// streams use a single-use ticket instead; see routes/social.ts.
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

@@ -5,6 +5,8 @@ import { z } from "zod";
 import { validateBody } from "../middlewares/validate";
 import { sseLimiter } from "../middlewares/rateLimit";
 import { requireAuth } from "./users";
+import { getDeletionState } from "../lib/deletedAccounts";
+import { consumeStreamTicket, issueStreamTicket } from "../lib/streamTickets";
 
 async function getDbUser(clerkUserId: string, database: typeof db = db) {
   const rows = await database.select().from(usersTable).where(eq(usersTable.clerkUserId, clerkUserId)).limit(1);
@@ -153,6 +155,31 @@ export function createSocialRouter(dependencies: SocialRouterDependencies = {}) 
 const router = Router();
 const database = dependencies.database ?? db;
 const authenticate = dependencies.authenticate ?? requireAuth;
+
+// [STREAM-AUTH] Message streams accept either a normal Authorization header or a
+// single-use ticket from POST .../stream-ticket. Tickets exist because EventSource
+// cannot send headers; the login token never goes in the URL.
+const streamAuth: RequestHandler = (req: any, res, next) => {
+  const ticket = req.query.ticket;
+  if (ticket === undefined) {
+    authenticate(req, res, next);
+    return;
+  }
+  const partnerId = parsePositiveId(req.params.userId);
+  const clerkUserId = typeof ticket === "string" && ticket.length <= 100 && partnerId !== null
+    ? consumeStreamTicket(ticket, partnerId)
+    : null;
+  if (!clerkUserId) {
+    res.status(401).json({ error: "Invalid or expired stream ticket", code: "STREAM_TICKET_INVALID" });
+    return;
+  }
+  if (getDeletionState(clerkUserId)) {
+    res.status(401).json({ error: "Account unavailable", code: "ACCOUNT_UNAVAILABLE" });
+    return;
+  }
+  req.clerkUserId = clerkUserId;
+  next();
+};
 
 // GET /api/social/friends
 router.get("/friends", authenticate, async (req: any, res): Promise<void> => {
@@ -712,8 +739,47 @@ function closeSsePair(userA: number, userB: number): void {
   }
 }
 
+// [STREAM-AUTH] POST /api/social/messages/:userId/stream-ticket — issue a 30-second,
+// single-use ticket for one conversation. Only friends who are not blocked get one.
+router.post("/messages/:userId/stream-ticket", authenticate, async (req: any, res): Promise<void> => {
+  try {
+    const me = await getDbUser(req.clerkUserId, database);
+    if (!me) { res.status(401).json({ error: "User not found" }); return; }
+    const partnerId = parsePositiveId(req.params.userId);
+    if (partnerId === null || partnerId === me.id) {
+      res.status(400).json({ error: "Invalid userId" });
+      return;
+    }
+    if (await isBlockedBetween(me.id, partnerId, database)) {
+      res.status(403).json({ error: "This conversation is unavailable" });
+      return;
+    }
+    const friendship = await database.select({ id: friendshipsTable.id }).from(friendshipsTable).where(and(
+      eq(friendshipsTable.status, "accepted"),
+      or(
+        and(eq(friendshipsTable.requesterId, me.id), eq(friendshipsTable.addresseeId, partnerId)),
+        and(eq(friendshipsTable.requesterId, partnerId), eq(friendshipsTable.addresseeId, me.id)),
+      ),
+    )).limit(1);
+    if (!friendship[0]) {
+      res.status(403).json({ error: "This conversation is unavailable" });
+      return;
+    }
+    const ticket = issueStreamTicket(req.clerkUserId, partnerId);
+    if (!ticket) {
+      res.setHeader("Retry-After", "5");
+      res.status(429).json({ error: "Too many stream requests, please try again shortly" });
+      return;
+    }
+    res.json({ ticket, expiresInSeconds: 30 });
+  } catch (err) {
+    req.log.error({ err }, "Failed to issue stream ticket");
+    res.status(500).json({ error: "Internal error" });
+  }
+});
+
 // GET /api/social/messages/:userId/stream — SSE for real-time messages
-router.get("/messages/:userId/stream", authenticate, sseLimiter, async (req: any, res): Promise<void> => {
+router.get("/messages/:userId/stream", streamAuth, sseLimiter, async (req: any, res): Promise<void> => {
   try {
     const me = await getDbUser(req.clerkUserId, database);
     if (!me) { res.status(401).json({ error: "User not found" }); return; }

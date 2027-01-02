@@ -26,13 +26,10 @@ function formatTime(iso: string) {
 
 const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "").replace(/\/+$/, "");
 
-/** Open one persistent SSE connection per selected conversation. Appends new
- *  messages to React Query cache instead of re-fetching the whole thread.
- *
- *  Cross-origin production note: EventSource cannot send custom headers, so
- *  we fetch a short-lived Clerk JWT and pass it as ?token= on the URL.
- *  The API server promotes that param to an Authorization header before Clerk
- *  middleware validates it, keeping auth fully standard on the backend. */
+// [STREAM-AUTH] One persistent SSE connection per selected conversation.
+// Each connection starts with a single-use ticket from the API, so the login
+// token never appears in a URL. A ticket works once, so a dropped connection
+// requests a fresh ticket instead of letting EventSource reconnect with a dead one.
 function useMessageSSE(myId: number | undefined, partnerId: number | undefined, accountId: string | null | undefined) {
   const { getToken } = useAuth();
 
@@ -41,22 +38,41 @@ function useMessageSSE(myId: number | undefined, partnerId: number | undefined, 
     const activePartnerId = partnerId;
 
     let es: EventSource | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let cancelled = false;
 
-    async function connect() {
-      // Get a fresh Clerk JWT so cross-origin SSE connections are authenticated.
-      // Falls back gracefully if token retrieval fails (same-origin cookie auth
-      // will still work in Replit's unified deployment).
-      let token: string | null = null;
-      try { token = await getToken(); } catch { /* ignore */ }
+    function retryLater() {
+      if (!cancelled) retryTimer = setTimeout(() => { void connect(); }, 3000);
+    }
 
+    async function connect() {
+      let token: string | null = null;
+      try { token = await getToken(); } catch { /* same-origin cookie auth still works */ }
+      if (cancelled) return;
+
+      let ticket: string;
+      try {
+        const headers: Record<string, string> = {};
+        if (token) headers.Authorization = `Bearer ${token}`;
+        const res = await fetch(
+          `${API_BASE_URL}/api/social/messages/${activePartnerId}/stream-ticket`,
+          { method: "POST", headers, credentials: "include" },
+        );
+        // A refusal (not a friend, blocked, signed out) will not change by retrying.
+        if (res.status === 401 || res.status === 403) return;
+        if (!res.ok) throw new Error(`ticket ${res.status}`);
+        ticket = (await res.json()).ticket as string;
+      } catch {
+        retryLater();
+        return;
+      }
       if (cancelled) return;
 
       const urlObj = new URL(
         `${API_BASE_URL}/api/social/messages/${activePartnerId}/stream`,
         window.location.href,
       );
-      if (token) urlObj.searchParams.set("token", token);
+      urlObj.searchParams.set("ticket", ticket);
 
       es = new EventSource(urlObj.toString(), { withCredentials: true });
 
@@ -75,15 +91,17 @@ function useMessageSSE(myId: number | undefined, partnerId: number | undefined, 
       };
 
       es.onerror = () => {
-        // Browser auto-reconnects; each reconnect will re-enter this effect
-        // with a fresh token when partnerId/myId change.
+        es?.close();
+        es = null;
+        retryLater();
       };
     }
 
-    connect();
+    void connect();
 
     return () => {
       cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
       es?.close();
     };
   }, [myId, partnerId, accountId, getToken]);

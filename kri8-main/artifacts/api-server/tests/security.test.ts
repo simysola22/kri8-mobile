@@ -933,3 +933,77 @@ test("branch creation replays the stored response for a matching idempotency key
     await server.close();
   }
 });
+
+// [STREAM-AUTH] Stream tickets: issued only to friends, usable once, bound to one conversation.
+const friendRows = () => [[{ id: 42, clerkUserId: testClerkId, isPublic: true }], [], [{ id: 1 }]];
+
+test("a stream ticket is issued to a friend and opens that conversation's stream once", async () => {
+  const issuer = await start(makeApp(createSocialRouter({ database: fakeSelectDatabase(friendRows()), authenticate })));
+  let ticket = "";
+  const streams: Response[] = [];
+  try {
+    const issued = await fetch(`${issuer.url}/messages/13/stream-ticket`, { method: "POST" });
+    assert.equal(issued.status, 200);
+    const body = (await issued.json()) as { ticket: string; expiresInSeconds: number };
+    assert.equal(body.expiresInSeconds, 30);
+    ticket = body.ticket;
+  } finally {
+    await issuer.close();
+  }
+
+  const reader = await start(makeApp(createSocialRouter({ database: fakeSelectDatabase(friendRows()), authenticate })));
+  try {
+    const opened = await fetch(`${reader.url}/messages/13/stream?ticket=${ticket}`);
+    assert.equal(opened.status, 200);
+    streams.push(opened);
+    const replay = await fetch(`${reader.url}/messages/13/stream?ticket=${ticket}`);
+    assert.equal(replay.status, 401, "a ticket must not open a second stream");
+    assert.equal((await replay.json() as { code: string }).code, "STREAM_TICKET_INVALID");
+  } finally {
+    await Promise.all(streams.map((response) => response.body?.cancel()));
+    await reader.close();
+  }
+});
+
+test("a stream ticket cannot be used for a different conversation", async () => {
+  const issuer = await start(makeApp(createSocialRouter({ database: fakeSelectDatabase(friendRows()), authenticate })));
+  try {
+    const issued = await fetch(`${issuer.url}/messages/13/stream-ticket`, { method: "POST" });
+    const { ticket } = (await issued.json()) as { ticket: string };
+    const wrong = await fetch(`${issuer.url}/messages/14/stream?ticket=${ticket}`);
+    assert.equal(wrong.status, 401);
+  } finally {
+    await issuer.close();
+  }
+});
+
+test("stream tickets are refused for people who are not friends or who are blocked", async () => {
+  const notFriend = await start(makeApp(createSocialRouter({
+    database: fakeSelectDatabase([[{ id: 42, clerkUserId: testClerkId }], [], []]),
+    authenticate,
+  })));
+  const blocked = await start(makeApp(createSocialRouter({
+    database: fakeSelectDatabase([[{ id: 42, clerkUserId: testClerkId }], [{ id: 9 }]]),
+    authenticate,
+  })));
+  try {
+    assert.equal((await fetch(`${notFriend.url}/messages/13/stream-ticket`, { method: "POST" })).status, 403);
+    assert.equal((await fetch(`${blocked.url}/messages/13/stream-ticket`, { method: "POST" })).status, 403);
+  } finally {
+    await notFriend.close();
+    await blocked.close();
+  }
+});
+
+test("a message stream rejects an unknown ticket without touching the database", async () => {
+  let queried = false;
+  const database = fakeSelectDatabase([], { onWhere: () => { queried = true; } });
+  const server = await start(makeApp(createSocialRouter({ database, authenticate })));
+  try {
+    const response = await fetch(`${server.url}/messages/13/stream?ticket=forged`);
+    assert.equal(response.status, 401);
+    assert.equal(queried, false);
+  } finally {
+    await server.close();
+  }
+});
