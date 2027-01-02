@@ -9,6 +9,7 @@ import {
 } from "./middlewares/clerkProxyMiddleware";
 import { globalLimiter, writeLimiter } from "./middlewares/rateLimit";
 import { isDevMode, devAuthMiddleware } from "./middlewares/devAuthMiddleware";
+import { apiErrorHandler } from "./middlewares/errorHandler";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { pool } from "@workspace/db";
@@ -47,7 +48,7 @@ function buildCorsOrigin(): CorsOptions["origin"] {
     if (explicit.includes(origin)) return callback(null, true);
     if (defaultPatterns.some((re) => re.test(origin))) return callback(null, true);
     logger.warn({ origin }, "CORS: rejected origin");
-    callback(new Error(`CORS: origin "${origin}" is not allowed`));
+    callback(Object.assign(new Error(`CORS: origin "${origin}" is not allowed`), { status: 403 }));
   };
 }
 
@@ -157,5 +158,7 @@ app.use(express.static(clientDist));
 app.use((_req, res) => {
   res.sendFile(path.join(clientDist, "index.html"));
 });
+// Must stay last: Express only passes errors to handlers registered after them.
+app.use(apiErrorHandler);
 
 export default app;
