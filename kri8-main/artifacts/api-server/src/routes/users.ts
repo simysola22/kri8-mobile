@@ -97,16 +97,27 @@ async function getOrCreateUser(
   clerkUserId: string,
   email: string,
   name?: string,
+  database: typeof db = db,
 ) {
-  const existing = await db
+  const existing = await database
     .select()
     .from(usersTable)
     .where(eq(usersTable.clerkUserId, clerkUserId))
     .limit(1);
 
-  if (existing.length > 0) return existing[0];
+  if (existing.length > 0) {
+    // Most routes create users without profile claims, so whichever request
+    // arrives first may store a blank email. Fill it in once it is known.
+    if (existing[0].email || !email) return existing[0];
+    const [updated] = await database
+      .update(usersTable)
+      .set({ email, name: existing[0].name ?? (name || null) })
+      .where(and(eq(usersTable.id, existing[0].id), eq(usersTable.email, "")))
+      .returning();
+    return updated ?? { ...existing[0], email };
+  }
 
-  const [newUser] = await db
+  const [newUser] = await database
     .insert(usersTable)
     .values({ clerkUserId, email: email || "", name: name || null })
     .onConflictDoNothing({ target: usersTable.clerkUserId })
@@ -116,7 +127,7 @@ async function getOrCreateUser(
 
   // Another request may have created this Clerk user between the initial
   // lookup and insert. Re-read the winner instead of failing sign-in.
-  const [concurrentUser] = await db
+  const [concurrentUser] = await database
     .select()
     .from(usersTable)
     .where(eq(usersTable.clerkUserId, clerkUserId))
